@@ -124,6 +124,50 @@ panel-*.log
 # Panel runtime data (orders include customer info — never commit)
 panel/data/
 
+# فایل‌های موقت دیباگ/پروب سرور (هرگز کامیت نشوند)
+/*.bin
+/*.hdr
+/*.log
+/a.txt
+/api-root.*
+/autossl.log
+/block403.html
+/c1.bin
+/c2.bin
+/checkout-live.js
+/cl-common*.js
+/cpanel-*
+/deployed-checkout.js
+/delist.html
+/env*.txt
+/ext*.bin
+/ext-health.*
+/h-apex.txt
+/h-main.txt
+/h-www.txt
+/h2.html
+/health403.*
+/home.hdr
+/home.html
+/https.hdr
+/https.html
+/leak.bin
+/lvenode.html
+/m.txt
+/node-selector.*
+/page.html
+/panel-live*.html
+/panel.html
+/pass.json
+/passenger.html
+/r1.txt
+/setup-current.sh
+/site.hdr
+/site.html
+/srv-products.json
+/t.bin
+/w[0-9].txt
+
 # تصاویر آپلودی پنل باید کامیت شوند (بخشی از سایت استاتیک هستند) —
 # بنابراین public/assets/products و public/assets/blog در gitignore نیستند.
 
