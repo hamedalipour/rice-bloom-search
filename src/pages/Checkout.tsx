@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Phone, ShoppingCart, Trash2, MapPin, CreditCard, Loader2, ShieldCheck } from "lucide-react";
+import { Phone, ShoppingCart, Trash2, MapPin, CreditCard, Loader2, ShieldCheck, Minus, Plus } from "lucide-react";
 import {
   requestPayment,
   zarinpalStartUrl,
@@ -94,7 +94,7 @@ function normalizePostalCode(input: string): string {
 const Checkout = () => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const { items, totalPrice, clearCart } = useCart();
+  const { items, totalPrice, clearCart, updateQuantity, removeItem } = useCart();
 
   const authority = searchParams.get("authority");
   const payment = searchParams.get("payment");
@@ -252,13 +252,51 @@ const Checkout = () => {
                         onError={(e) => { e.currentTarget.src = "/placeholder.svg"; }}
                       />
                       <div className="flex-1 min-w-0">
-                        <Link to={`/product/${item.slug}`} className="font-bold hover:text-primary">
+                        <Link to={`/product/${item.slug}/`} className="font-bold hover:text-primary">
                           {item.name}
                         </Link>
                         {item.weight && (
                           <p className="text-sm text-muted-foreground">وزن: {item.weight.value}</p>
                         )}
-                        <p className="text-sm">تعداد: {priceFmt(item.quantity)}</p>
+                        {/* ویرایش تعداد و حذف، همین‌جا در صفحهٔ ثبت سفارش */}
+                        <div className="mt-2 flex items-center gap-2">
+                          <div className="flex items-center gap-1 border border-border rounded-lg p-0.5 bg-muted/30">
+                            <Button
+                              size="icon"
+                              variant="ghost"
+                              className="h-7 w-7"
+                              aria-label="کاهش تعداد"
+                              onClick={() =>
+                                updateQuantity(item.id, item.quantity - 1, item.weight?.value)
+                              }
+                            >
+                              <Minus className="w-3.5 h-3.5" />
+                            </Button>
+                            <span className="mx-1 text-sm font-medium min-w-[24px] text-center">
+                              {priceFmt(item.quantity)}
+                            </span>
+                            <Button
+                              size="icon"
+                              variant="ghost"
+                              className="h-7 w-7"
+                              aria-label="افزایش تعداد"
+                              onClick={() =>
+                                updateQuantity(item.id, item.quantity + 1, item.weight?.value)
+                              }
+                            >
+                              <Plus className="w-3.5 h-3.5" />
+                            </Button>
+                          </div>
+                          <Button
+                            size="icon"
+                            variant="outline"
+                            className="h-8 w-8 text-red-600 hover:text-red-700 hover:bg-red-50"
+                            aria-label="حذف از سبد"
+                            onClick={() => removeItem(item.id, item.weight?.value)}
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </Button>
+                        </div>
                       </div>
                       <div className="text-left font-bold whitespace-nowrap">
                         {priceFmt(lineTotal(item))}
