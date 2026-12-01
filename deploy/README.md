@@ -376,10 +376,12 @@ cd /home/USER/apps/atre-api && \
       (اعتبار تا ۲۰ فوریه ۲۰۲۷) + تمدید خودکار با acme.sh و نصب دوباره در cPanel
 - [x] HSTS فعال شد؛ `http→https` و `www→بدون www` با گواهی معتبر تست شد
 - [x] IP خروجی سرور برای زرین‌پال تأیید شد: `89.39.208.237`
+- [x] `ZARINPAL_MERCHANT_ID` در `.env` ثبت و `ZARINPAL_SANDBOX=false` شد
+- [x] درخواست پرداخت **واقعی** از سرور تست شد و زرین‌پال Authority برگرداند
+      (`/api/health` → `sandbox:false, merchantConfigured:true`)
 
-**باقی‌مانده (نیازمند دسترسی یا تصمیم شما)**
+**باقی‌مانده**
 
-- [ ] ثبت `ZARINPAL_MERCHANT_ID` در `.env` و `ZARINPAL_SANDBOX=false`
-- [ ] ثبت IP `89.39.208.237` در پنل زرین‌پال
-- [ ] تست پرداخت واقعی + ادغام PR معماری و Submit سایتمپ در Search Console
+- [ ] یک پرداخت واقعی از مرورگر تا انتها، برای تأیید callback و `status: paid`
+- [ ] ادغام PR #2 و Submit سایتمپ در Search Console
 
