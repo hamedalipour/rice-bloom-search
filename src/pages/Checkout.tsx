@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Phone, ShoppingCart, Trash2, MapPin, CreditCard, Loader2 } from "lucide-react";
+import { Phone, ShoppingCart, Trash2, MapPin, CreditCard, Loader2, ShieldCheck } from "lucide-react";
 import {
   requestPayment,
   zarinpalStartUrl,
@@ -211,10 +211,11 @@ const Checkout = () => {
                   پرداخت آنلاین با درگاه زرین‌پال
                 </Button>
 
-                <div className="rounded-lg bg-muted p-3 text-sm space-y-2 border border-border">
-                  <p className="flex items-center gap-2 text-amber-700">
-                    <span className="text-amber-500">⚠</span>
-                    در حالت آزمایشی (sandbox) پرداخت processing می‌شود.
+                <div className="rounded-lg bg-muted p-3 text-sm border border-border">
+                  <p className="flex items-center gap-2 text-muted-foreground leading-6">
+                    <ShieldCheck className="w-4 h-4 text-green-600 shrink-0" />
+                    پرداخت امن از طریق درگاه زرین‌پال انجام می‌شود؛ مبلغ از کارت شما کسر و
+                    پس از بازگشت به سایت، سفارش ثبت می‌شود.
                   </p>
                 </div>
 
