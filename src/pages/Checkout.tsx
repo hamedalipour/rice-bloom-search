@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
@@ -31,6 +31,9 @@ const Checkout = () => {
   const payment = searchParams.get("payment");
   const returning = Boolean(authority);
   const clearedRef = useRef(false);
+  // فیلدهای مشتری کنترل‌شده‌اند تا با تایپ، وضعیت دکمهٔ پرداخت فوراً به‌روز شود.
+  const [customer, setCustomer] = useState({ name: "", phone: "", address: "" });
+  const formValid = Boolean(customer.name.trim() && customer.phone.trim());
 
   // بعد از پرداخت موفق، سبد خرید و سفارش موقت پاک شود.
   useEffect(() => {
@@ -193,19 +196,35 @@ const Checkout = () => {
 
                 <div className="space-y-3">
                   <Label htmlFor="customer-name">نام و نام‌خانوادگی</Label>
-                  <Input id="customer-name" placeholder="مثلاً علی احمدی" defaultValue="" />
+                  <Input
+                    id="customer-name"
+                    placeholder="مثلاً علی احمدی"
+                    value={customer.name}
+                    onChange={(e) => setCustomer((c) => ({ ...c, name: e.target.value }))}
+                  />
 
                   <Label htmlFor="customer-phone">شماره تماس</Label>
-                  <Input id="customer-phone" type="tel" placeholder="مثلاً 09123456789" />
+                  <Input
+                    id="customer-phone"
+                    type="tel"
+                    placeholder="مثلاً 09123456789"
+                    value={customer.phone}
+                    onChange={(e) => setCustomer((c) => ({ ...c, phone: e.target.value }))}
+                  />
 
                   <Label htmlFor="customer-address">آدرس ارسال</Label>
-                  <Input id="customer-address" placeholder="استان، شهر، خیابان، پلاک و کد پستی" />
+                  <Input
+                    id="customer-address"
+                    placeholder="استان، شهر، خیابان، پلاک و کد پستی"
+                    value={customer.address}
+                    onChange={(e) => setCustomer((c) => ({ ...c, address: e.target.value }))}
+                  />
                 </div>
 
                 <Button
                   onClick={handlePayOnline}
                   className="w-full h-14 text-lg bg-green-600 hover:bg-green-700 text-white flex items-center justify-center gap-2"
-                  disabled={!validateForm()}
+                  disabled={!formValid}
                 >
                   <CreditCard className="w-5 h-5" />
                   پرداخت آنلاین با درگاه زرین‌پال
@@ -248,25 +267,9 @@ const Checkout = () => {
     </>
   );
 
-  function getForm() {
-    const nameEl = document.getElementById("customer-name") as HTMLInputElement | null;
-    const phoneEl = document.getElementById("customer-phone") as HTMLInputElement | null;
-    const addressEl = document.getElementById("customer-address") as HTMLInputElement | null;
-    return {
-      name: nameEl?.value.trim() || "",
-      phone: phoneEl?.value.trim() || "",
-      address: addressEl?.value.trim() || "",
-    };
-  }
-
-  function validateForm() {
-    const { name, phone } = getForm();
-    return Boolean(name && phone);
-  }
-
   async function handlePayOnline() {
-    const { name, phone, address } = getForm();
-    if (!name || !phone) {
+    const { name, phone, address } = customer;
+    if (!name.trim() || !phone.trim()) {
       alert("لطفاً نام و شماره تماس را وارد کنید.");
       return;
     }
@@ -285,9 +288,9 @@ const Checkout = () => {
         amount: totalPrice,
         items: paymentItems,
         description,
-        customer_name: name,
-        customer_mobile: phone,
-        customer_address: address,
+        customer_name: name.trim(),
+        customer_mobile: phone.trim(),
+        customer_address: address.trim(),
       });
 
       if (!result.ok || !result.authority) {
@@ -316,7 +319,7 @@ const Checkout = () => {
 
       window.location.href = result.url || zarinpalStartUrl(result.authority);
     } catch (err) {
-      alert("خطای اتصال به سرور پرداخت. لطفاً از راه‌اندازی سرور backend اطمینان حاصل کنید.");
+      alert("خطا در اتصال به سرور پرداخت. لطفاً چند لحظه بعد دوباره تلاش کنید.");
       console.error(err);
     }
   }
