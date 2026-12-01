@@ -720,9 +720,9 @@ function orderCard(o) {
     </div>`;
 }
 
-// بروزرسانی خودکار لیست سفارش‌ها فقط وقتی تب آن باز است
+// بروزرسانی خودکار سفارش‌ها و نشان تب (هر ۱ دقیقه)
 setInterval(() => {
-  if (ordersTabActive()) loadOrders();
+  loadOrders();
 }, 60000);
 
 /* شروع */
