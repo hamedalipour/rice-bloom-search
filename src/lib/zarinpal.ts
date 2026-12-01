@@ -22,6 +22,10 @@ export interface ZarinpalRequestInput {
   customer_email?: string;
   customer_mobile?: string;
   customer_address?: string;
+  customer_province?: string;
+  customer_city?: string;
+  customer_postal_code?: string;
+  customer_notes?: string;
 }
 
 export interface ZarinpalRequestResponse {
@@ -31,6 +35,7 @@ export interface ZarinpalRequestResponse {
   code?: number;
   message?: string;
   orderId?: string;
+  fields?: Record<string, string>; // خطاهای فیلدبه‌فیلد از سمت سرور
 }
 
 export interface ZarinpalVerifyInput {
@@ -83,6 +88,7 @@ export async function requestPayment(input: ZarinpalRequestInput): Promise<Zarin
         ok: false,
         code: json.code,
         message: json.error || json.message || 'خطا در ایجاد پرداخت',
+        fields: json.fields,
       };
     }
     return {

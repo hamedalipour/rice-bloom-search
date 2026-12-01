@@ -1,0 +1,17 @@
+HTTP/1.1 200 OK
+Accept-Ranges: bytes
+Alt-Svc: h3=":60413"; ma=2592000,h3=":60414"; ma=2592000,h3=":60418"; ma=2592000
+Cache-Control: public, max-age=0, must-revalidate
+Content-Type: text/html; charset=UTF-8
+Date: Sun, 22 Nov 2026 17:04:23 GMT
+Last-Modified: Sun, 22 Nov 2026 17:02:12 GMT
+Permissions-Policy: geolocation=(), microphone=(), camera=()
+Referrer-Policy: strict-origin-when-cross-origin
+Server: BitNinja-WafPro
+Strict-Transport-Security: max-age=31536000
+Vary: Accept-Encoding
+Via: 1.1 Caddy
+X-Content-Type-Options: nosniff
+X-Frame-Options: SAMEORIGIN
+Transfer-Encoding: chunked
+

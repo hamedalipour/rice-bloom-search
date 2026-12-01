@@ -141,6 +141,30 @@ function faNumber(n) {
   return Number(n || 0).toLocaleString('fa-IR');
 }
 
+/** ارقام فارسی/عربی → انگلیسی (کیبورد کاربر ممکن است فارسی باشد). */
+function toEnglishDigits(input) {
+  return String(input == null ? '' : input)
+    .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+    .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)));
+}
+
+function normalizeMobile(input) {
+  let value = toEnglishDigits(input).replace(/[\s()\-.]/g, '');
+  if (value.startsWith('+98')) value = '0' + value.slice(3);
+  else if (value.startsWith('0098')) value = '0' + value.slice(4);
+  else if (value.startsWith('98') && value.length === 12) value = '0' + value.slice(2);
+  else if (value.length === 10 && value.startsWith('9')) value = '0' + value;
+  return value;
+}
+
+function normalizePostalCode(input) {
+  return toEnglishDigits(input).replace(/\D/g, '').slice(0, 10);
+}
+
+function cleanText(input, max = 500) {
+  return String(input == null ? '' : input).trim().slice(0, max);
+}
+
 function faDateTime(iso) {
   try {
     return new Date(iso || Date.now()).toLocaleString('fa-IR', {
@@ -177,7 +201,12 @@ function orderNotificationText(order) {
     `👤 نام: ${c.name || '—'}`,
     `📱 موبایل: ${c.mobile || '—'}`,
   ];
+  if (c.province || c.city) {
+    lines.push(`🗺️ استان/شهر: ${[c.province, c.city].filter(Boolean).join(' — ')}`);
+  }
   if (c.address) lines.push(`📍 آدرس: ${c.address}`);
+  if (c.postal_code) lines.push(`📮 کد پستی: ${c.postal_code}`);
+  if (c.notes) lines.push(`📝 توضیحات: ${c.notes}`);
   if (c.email) lines.push(`✉️ ایمیل: ${c.email}`);
   lines.push('', 'دیدن سفارش‌ها: https://api.atre-shalizar.ir/');
 
@@ -837,7 +866,40 @@ app.post('/api/payment/request', paymentRateLimit, async (req, res) => {
       customer_email,
       customer_mobile,
       customer_address,
+      customer_province,
+      customer_city,
+      customer_postal_code,
+      customer_notes,
     } = req.body || {};
+
+    // ---- اعتبارسنجی اطلاعات ارسال (سمت سرور، مستقل از اعتبارسنجی مرورگر) ----
+    const name = cleanText(customer_name, 120);
+    const email = cleanText(customer_email, 120);
+    const mobile = normalizeMobile(customer_mobile);
+    const province = cleanText(customer_province, 60);
+    const city = cleanText(customer_city, 60);
+    const address = cleanText(customer_address, 500);
+    const postalCode = normalizePostalCode(customer_postal_code);
+    const notes = cleanText(customer_notes, 500);
+
+    const fieldErrors = {};
+    if (name.length < 3) fieldErrors.customer_name = 'نام و نام خانوادگی را کامل وارد کنید.';
+    if (!/^09\d{9}$/.test(mobile)) fieldErrors.customer_mobile = 'شماره موبایل باید ۱۱ رقم و با ۰۹ شروع شود.';
+    if (!province) fieldErrors.customer_province = 'استان را انتخاب کنید.';
+    if (city.length < 2) fieldErrors.customer_city = 'نام شهر را وارد کنید.';
+    if (address.length < 10) fieldErrors.customer_address = 'آدرس کامل را وارد کنید.';
+    if (!/^\d{10}$/.test(postalCode)) fieldErrors.customer_postal_code = 'کد پستی باید ۱۰ رقم باشد.';
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
+      fieldErrors.customer_email = 'ایمیل معتبر نیست.';
+    }
+
+    if (Object.keys(fieldErrors).length > 0) {
+      return res.status(400).json({
+        ok: false,
+        error: 'اطلاعات ارسال کامل نیست. لطفاً فیلدهای مشخص‌شده را اصلاح کنید.',
+        fields: fieldErrors,
+      });
+    }
 
     // مبلغ نهایی را خود سرور از روی محصولات حساب می‌کند؛ amount کلاینت فقط برای مقایسه است.
     const priced = calculateOrderTotal(items);
@@ -867,10 +929,14 @@ app.post('/api/payment/request', paymentRateLimit, async (req, res) => {
       status: 'pending',
       items: priced.items,
       customer: {
-        name: customer_name || '',
-        email: customer_email || '',
-        mobile: customer_mobile || '',
-        address: customer_address || '',
+        name,
+        email,
+        mobile,
+        province,
+        city,
+        address,
+        postal_code: postalCode,
+        notes,
       },
       callback_url: callbackUrl,
       description: description || '',
@@ -890,8 +956,8 @@ app.post('/api/payment/request', paymentRateLimit, async (req, res) => {
       callback_url: callbackUrl,
       description: description || `سفارش ${id}`,
       metadata: {
-        ...(customer_mobile ? { mobile: String(customer_mobile) } : {}),
-        ...(customer_email ? { email: String(customer_email) } : {}),
+        ...(mobile ? { mobile } : {}),
+        ...(email ? { email } : {}),
         order_id: id,
       },
     };

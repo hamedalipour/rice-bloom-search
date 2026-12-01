@@ -17,6 +17,75 @@ import {
 
 const ORDER_PHONE = "09354299785";
 
+const PROVINCES = [
+  "آذربایجان شرقی",
+  "آذربایجان غربی",
+  "اردبیل",
+  "اصفهان",
+  "البرز",
+  "ایلام",
+  "بوشهر",
+  "تهران",
+  "چهارمحال و بختیاری",
+  "خراسان جنوبی",
+  "خراسان رضوی",
+  "خراسان شمالی",
+  "خوزستان",
+  "زنجان",
+  "سمنان",
+  "سیستان و بلوچستان",
+  "فارس",
+  "قزوین",
+  "قم",
+  "کردستان",
+  "کرمان",
+  "کرمانشاه",
+  "کهگیلویه و بویراحمد",
+  "گلستان",
+  "گیلان",
+  "لرستان",
+  "مازندران",
+  "مرکزی",
+  "هرمزگان",
+  "همدان",
+  "یزد",
+] as const;
+
+const EMPTY_INFO = {
+  name: "",
+  phone: "",
+  province: "",
+  city: "",
+  address: "",
+  postalCode: "",
+  email: "",
+  notes: "",
+};
+
+type CheckoutInfo = typeof EMPTY_INFO;
+
+const CHECKOUT_DRAFT_KEY = "rice-bloom-checkout-info";
+
+/** ارقام فارسی/عربی را به انگلیسی تبدیل می‌کند (کاربر ممکن است با کیبورد فارسی تایپ کند). */
+function toEnglishDigits(input: string): string {
+  return String(input || "")
+    .replace(/[۰-۹]/g, (d) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d)))
+    .replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)));
+}
+
+function normalizeMobile(input: string): string {
+  let value = toEnglishDigits(input).replace(/[\s()\-.]/g, "");
+  if (value.startsWith("+98")) value = "0" + value.slice(3);
+  else if (value.startsWith("0098")) value = "0" + value.slice(4);
+  else if (value.startsWith("98") && value.length === 12) value = "0" + value.slice(2);
+  else if (value.length === 10 && value.startsWith("9")) value = "0" + value;
+  return value;
+}
+
+function normalizePostalCode(input: string): string {
+  return toEnglishDigits(input).replace(/\D/g, "").slice(0, 10);
+}
+
 /**
  * صفحه ثبت سفارش — دو گزینه:
  *  1. پرداخت آنلاین با درگاه زرین‌پال
@@ -31,9 +100,34 @@ const Checkout = () => {
   const payment = searchParams.get("payment");
   const returning = Boolean(authority);
   const clearedRef = useRef(false);
-  // فیلدهای مشتری کنترل‌شده‌اند تا با تایپ، وضعیت دکمهٔ پرداخت فوراً به‌روز شود.
-  const [customer, setCustomer] = useState({ name: "", phone: "", address: "" });
-  const formValid = Boolean(customer.name.trim() && customer.phone.trim());
+
+  // اطلاعات ارسال — کنترل‌شده تا اعتبارسنجی و دو مرحله‌ای‌شدن ممکن باشد.
+  const [info, setInfo] = useState<CheckoutInfo>(() => {
+    try {
+      const raw = localStorage.getItem(CHECKOUT_DRAFT_KEY);
+      if (raw) return { ...EMPTY_INFO, ...(JSON.parse(raw) as Partial<CheckoutInfo>) };
+    } catch {
+      /* نادیده بگیر */
+    }
+    return EMPTY_INFO;
+  });
+  const [step, setStep] = useState<1 | 2>(1);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [paying, setPaying] = useState(false);
+
+  // پیش‌نویس اطلاعات تا با رفرش/بازگشت از درگاه پاک نشود.
+  useEffect(() => {
+    try {
+      localStorage.setItem(CHECKOUT_DRAFT_KEY, JSON.stringify(info));
+    } catch {
+      /* نادیده بگیر */
+    }
+  }, [info]);
+
+  const setField = (key: keyof CheckoutInfo, value: string) => {
+    setInfo((prev) => ({ ...prev, [key]: value }));
+    setErrors((prev) => (prev[key] ? { ...prev, [key]: "" } : prev));
+  };
 
   // بعد از پرداخت موفق، سبد خرید و سفارش موقت پاک شود.
   useEffect(() => {
@@ -41,13 +135,14 @@ const Checkout = () => {
       clearedRef.current = true;
       clearCart();
       localStorage.removeItem("rice-bloom-pending-order");
+      localStorage.removeItem(CHECKOUT_DRAFT_KEY);
     }
   }, [payment, clearCart]);
 
   useSEO({
     title: "ثبت سفارش | فروشگاه عطر شالیزار",
     description:
-      "برای نهایی کردن سفارش برنج ایرانی، سبد خرید را مرور کنید و روش پرداخت را انتخاب کنید.",
+      "برای نهایی کردن سفارش برنج ایرانی، اطلاعات ارسال (نام، موبایل، استان، شهر، آدرس و کد پستی) را کامل کنید و پرداخت امن را انجام دهید.",
     path: "/checkout",
     // صفحه پرداخت نباید در نتایج جستجو ظاهر شود (مثل سبد خرید)
     noindex: true,
@@ -130,7 +225,7 @@ const Checkout = () => {
           <div className="text-center mb-8">
             <h1 className="text-3xl md:text-4xl font-bold mb-3">ثبت سفارش</h1>
             <p className="text-muted-foreground">
-              روش پرداخت را انتخاب کنید و سفارش را نهایی نمایید.
+              اطلاعات ارسال را کامل وارد کنید، سپس پرداخت را انجام دهید.
             </p>
           </div>
 
@@ -180,86 +275,288 @@ const Checkout = () => {
               </CardContent>
             </Card>
 
-            {/* فرم انتخاب روش پرداخت */}
-            <Card className="lg:col-span-2 h-fit">
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2 text-xl">
-                  <CreditCard className="w-5 h-5" />
-                  انتخاب روش پرداخت
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <p className="text-sm text-muted-foreground leading-6">
-                  برای سفارش آنلاین، نام و شماره تماس خود را وارد کنید و درگاه پرداخت زرین‌پال
-                  باز می‌شود. پس از پرداخت، به صفحه نتیجه باز می‌گردید.
-                </p>
-
-                <div className="space-y-3">
-                  <Label htmlFor="customer-name">نام و نام‌خانوادگی</Label>
-                  <Input
-                    id="customer-name"
-                    placeholder="مثلاً علی احمدی"
-                    value={customer.name}
-                    onChange={(e) => setCustomer((c) => ({ ...c, name: e.target.value }))}
-                  />
-
-                  <Label htmlFor="customer-phone">شماره تماس</Label>
-                  <Input
-                    id="customer-phone"
-                    type="tel"
-                    placeholder="مثلاً 09123456789"
-                    value={customer.phone}
-                    onChange={(e) => setCustomer((c) => ({ ...c, phone: e.target.value }))}
-                  />
-
-                  <Label htmlFor="customer-address">آدرس ارسال</Label>
-                  <Input
-                    id="customer-address"
-                    placeholder="استان، شهر، خیابان، پلاک و کد پستی"
-                    value={customer.address}
-                    onChange={(e) => setCustomer((c) => ({ ...c, address: e.target.value }))}
-                  />
-                </div>
-
-                <Button
-                  onClick={handlePayOnline}
-                  className="w-full h-14 text-lg bg-green-600 hover:bg-green-700 text-white flex items-center justify-center gap-2"
-                  disabled={!formValid}
+            {/* ستون راست: مرحله ۱ اطلاعات ارسال، مرحله ۲ پرداخت */}
+            <div className="lg:col-span-2 space-y-4">
+              <div className="flex items-center gap-2 text-sm">
+                <span
+                  className={`rounded-full px-3 py-1 ${
+                    step === 1
+                      ? "bg-green-600 text-white"
+                      : "bg-white text-green-700 border border-green-200"
+                  }`}
                 >
-                  <CreditCard className="w-5 h-5" />
-                  پرداخت آنلاین با درگاه زرین‌پال
-                </Button>
-
-                <div className="rounded-lg bg-muted p-3 text-sm border border-border">
-                  <p className="flex items-center gap-2 text-muted-foreground leading-6">
-                    <ShieldCheck className="w-4 h-4 text-green-600 shrink-0" />
-                    پرداخت امن از طریق درگاه زرین‌پال انجام می‌شود؛ مبلغ از کارت شما کسر و
-                    پس از بازگشت به سایت، سفارش ثبت می‌شود.
-                  </p>
-                </div>
-
-                <Button asChild variant="outline" className="w-full">
-                  <a href={`tel:${ORDER_PHONE}`} dir="ltr">
-                    <Phone className="w-4 h-4 mr-2" />
-                    سفارش تلفنی (تماس با {ORDER_PHONE})
-                  </a>
-                </Button>
-
-                <Button
-                  variant="ghost"
-                  className="w-full text-red-600 hover:text-red-700 hover:bg-red-50"
-                  onClick={() => {
-                    if (confirm("سبد خرید خالی شود؟ (پس از ثبت سفارش)")) {
-                      clearCart();
-                      navigate("/");
-                    }
-                  }}
+                  ۱. اطلاعات ارسال
+                </span>
+                <span className="text-muted-foreground">←</span>
+                <span
+                  className={`rounded-full px-3 py-1 ${
+                    step === 2
+                      ? "bg-green-600 text-white"
+                      : "bg-white text-muted-foreground border border-border"
+                  }`}
                 >
-                  <Trash2 className="w-4 h-4 mr-2" />
-                  سبد را خالی کن
-                </Button>
-              </CardContent>
-            </Card>
+                  ۲. پرداخت
+                </span>
+              </div>
+
+              {step === 1 ? (
+                <Card className="h-fit">
+                  <CardHeader>
+                    <CardTitle className="flex items-center gap-2 text-xl">
+                      <MapPin className="w-5 h-5" />
+                      اطلاعات ارسال
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent className="space-y-4">
+                    <p className="text-sm text-muted-foreground leading-6">
+                      این اطلاعات برای ارسال سفارش استفاده می‌شود؛ لطفاً کامل و دقیق وارد
+                      کنید. موارد ستاره‌دار (*) اجباری هستند.
+                    </p>
+
+                    <div className="space-y-3">
+                      <div>
+                        <Label htmlFor="customer-name">نام و نام خانوادگی *</Label>
+                        <Input
+                          id="customer-name"
+                          placeholder="مثلاً علی احمدی"
+                          value={info.name}
+                          onChange={(e) => setField("name", e.target.value)}
+                          aria-invalid={Boolean(errors.name)}
+                          className={errors.name ? "border-red-500" : ""}
+                        />
+                        {errors.name && (
+                          <p className="text-xs text-red-600 mt-1">{errors.name}</p>
+                        )}
+                      </div>
+
+                      <div>
+                        <Label htmlFor="customer-phone">شماره موبایل *</Label>
+                        <Input
+                          id="customer-phone"
+                          type="tel"
+                          inputMode="tel"
+                          dir="ltr"
+                          placeholder="09123456789"
+                          value={info.phone}
+                          onChange={(e) => setField("phone", e.target.value)}
+                          aria-invalid={Boolean(errors.phone)}
+                          className={errors.phone ? "border-red-500" : ""}
+                        />
+                        {errors.phone && (
+                          <p className="text-xs text-red-600 mt-1">{errors.phone}</p>
+                        )}
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-3">
+                        <div>
+                          <Label htmlFor="customer-province">استان *</Label>
+                          <select
+                            id="customer-province"
+                            value={info.province}
+                            onChange={(e) => setField("province", e.target.value)}
+                            className={`flex h-10 w-full rounded-md border bg-background px-3 py-2 text-sm ${
+                              errors.province ? "border-red-500" : "border-input"
+                            }`}
+                          >
+                            <option value="">انتخاب کنید</option>
+                            {PROVINCES.map((province) => (
+                              <option key={province} value={province}>
+                                {province}
+                              </option>
+                            ))}
+                          </select>
+                          {errors.province && (
+                            <p className="text-xs text-red-600 mt-1">{errors.province}</p>
+                          )}
+                        </div>
+                        <div>
+                          <Label htmlFor="customer-city">شهر *</Label>
+                          <Input
+                            id="customer-city"
+                            placeholder="مثلاً لاهیجان"
+                            value={info.city}
+                            onChange={(e) => setField("city", e.target.value)}
+                            aria-invalid={Boolean(errors.city)}
+                            className={errors.city ? "border-red-500" : ""}
+                          />
+                          {errors.city && (
+                            <p className="text-xs text-red-600 mt-1">{errors.city}</p>
+                          )}
+                        </div>
+                      </div>
+
+                      <div>
+                        <Label htmlFor="customer-address">آدرس کامل *</Label>
+                        <textarea
+                          id="customer-address"
+                          rows={3}
+                          placeholder="خیابان، کوچه، پلاک، واحد"
+                          value={info.address}
+                          onChange={(e) => setField("address", e.target.value)}
+                          aria-invalid={Boolean(errors.address)}
+                          className={`flex w-full rounded-md border bg-background px-3 py-2 text-sm ${
+                            errors.address ? "border-red-500" : "border-input"
+                          }`}
+                        />
+                        {errors.address && (
+                          <p className="text-xs text-red-600 mt-1">{errors.address}</p>
+                        )}
+                      </div>
+
+                      <div>
+                        <Label htmlFor="customer-postal">کد پستی *</Label>
+                        <Input
+                          id="customer-postal"
+                          inputMode="numeric"
+                          dir="ltr"
+                          maxLength={10}
+                          placeholder="۱۰ رقم"
+                          value={info.postalCode}
+                          onChange={(e) =>
+                            setField("postalCode", normalizePostalCode(e.target.value))
+                          }
+                          aria-invalid={Boolean(errors.postalCode)}
+                          className={errors.postalCode ? "border-red-500" : ""}
+                        />
+                        {errors.postalCode && (
+                          <p className="text-xs text-red-600 mt-1">{errors.postalCode}</p>
+                        )}
+                      </div>
+
+                      <div>
+                        <Label htmlFor="customer-email">ایمیل (اختیاری)</Label>
+                        <Input
+                          id="customer-email"
+                          type="email"
+                          dir="ltr"
+                          placeholder="name@example.com"
+                          value={info.email}
+                          onChange={(e) => setField("email", e.target.value)}
+                        />
+                      </div>
+
+                      <div>
+                        <Label htmlFor="customer-notes">توضیحات سفارش (اختیاری)</Label>
+                        <textarea
+                          id="customer-notes"
+                          rows={2}
+                          placeholder="مثلاً قبل از ارسال تماس بگیرید"
+                          value={info.notes}
+                          onChange={(e) => setField("notes", e.target.value)}
+                          className="flex w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                        />
+                      </div>
+                    </div>
+
+                    <Button
+                      onClick={goToPayment}
+                      className="w-full h-12 text-base bg-green-600 hover:bg-green-700 text-white"
+                    >
+                      ادامه به پرداخت
+                    </Button>
+
+                    <Button asChild variant="outline" className="w-full">
+                      <a href={`tel:${ORDER_PHONE}`} dir="ltr">
+                        <Phone className="w-4 h-4 mr-2" />
+                        سفارش تلفنی (تماس با {ORDER_PHONE})
+                      </a>
+                    </Button>
+
+                    <Button
+                      variant="ghost"
+                      className="w-full text-red-600 hover:text-red-700 hover:bg-red-50"
+                      onClick={() => {
+                        if (confirm("سبد خرید خالی شود؟ (پس از ثبت سفارش)")) {
+                          clearCart();
+                          navigate("/");
+                        }
+                      }}
+                    >
+                      <Trash2 className="w-4 h-4 mr-2" />
+                      سبد را خالی کن
+                    </Button>
+                  </CardContent>
+                </Card>
+              ) : (
+                <Card className="h-fit">
+                  <CardHeader>
+                    <CardTitle className="flex items-center gap-2 text-xl">
+                      <CreditCard className="w-5 h-5" />
+                      پرداخت
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent className="space-y-4">
+                    <div className="rounded-lg border bg-white p-3 text-sm space-y-1.5">
+                      <div className="flex justify-between gap-3">
+                        <span className="text-muted-foreground">گیرنده:</span>
+                        <span className="font-medium">{info.name}</span>
+                      </div>
+                      <div className="flex justify-between gap-3">
+                        <span className="text-muted-foreground">موبایل:</span>
+                        <span dir="ltr">{normalizeMobile(info.phone)}</span>
+                      </div>
+                      <div className="flex justify-between gap-3">
+                        <span className="text-muted-foreground">استان / شهر:</span>
+                        <span>
+                          {info.province} — {info.city}
+                        </span>
+                      </div>
+                      <div className="flex justify-between gap-3">
+                        <span className="text-muted-foreground">کد پستی:</span>
+                        <span dir="ltr">{normalizePostalCode(info.postalCode)}</span>
+                      </div>
+                      <div>
+                        <span className="text-muted-foreground">آدرس: </span>
+                        <span>{info.address}</span>
+                      </div>
+                      {info.notes && (
+                        <div>
+                          <span className="text-muted-foreground">توضیحات: </span>
+                          <span>{info.notes}</span>
+                        </div>
+                      )}
+                      <Button
+                        variant="link"
+                        className="h-auto p-0 text-green-700"
+                        onClick={() => setStep(1)}
+                      >
+                        ویرایش اطلاعات
+                      </Button>
+                    </div>
+
+                    <Button
+                      onClick={handlePayOnline}
+                      disabled={paying}
+                      className="w-full h-14 text-lg bg-green-600 hover:bg-green-700 text-white flex items-center justify-center gap-2"
+                    >
+                      {paying ? (
+                        <Loader2 className="w-5 h-5 animate-spin" />
+                      ) : (
+                        <CreditCard className="w-5 h-5" />
+                      )}
+                      {paying
+                        ? "در حال انتقال به درگاه..."
+                        : `پرداخت ${priceFmt(totalPrice)} تومان`}
+                    </Button>
+
+                    <div className="rounded-lg bg-muted p-3 text-sm border border-border">
+                      <p className="flex items-center gap-2 text-muted-foreground leading-6">
+                        <ShieldCheck className="w-4 h-4 text-green-600 shrink-0" />
+                        پرداخت امن از طریق درگاه زرین‌پال انجام می‌شود؛ مبلغ از کارت شما کسر و
+                        پس از بازگشت به سایت، سفارش ثبت می‌شود.
+                      </p>
+                    </div>
+
+                    <Button asChild variant="outline" className="w-full">
+                      <a href={`tel:${ORDER_PHONE}`} dir="ltr">
+                        <Phone className="w-4 h-4 mr-2" />
+                        سفارش تلفنی (تماس با {ORDER_PHONE})
+                      </a>
+                    </Button>
+                  </CardContent>
+                </Card>
+              )}
+            </div>
           </div>
         </div>
       </div>
@@ -267,14 +564,45 @@ const Checkout = () => {
     </>
   );
 
+  function validateInfo() {
+    const next: Record<string, string> = {};
+    if (info.name.trim().length < 3) {
+      next.name = "نام و نام خانوادگی را کامل وارد کنید.";
+    }
+    if (!/^09\d{9}$/.test(normalizeMobile(info.phone))) {
+      next.phone = "شماره موبایل باید ۱۱ رقم و با ۰۹ شروع شود.";
+    }
+    if (!info.province) {
+      next.province = "استان را انتخاب کنید.";
+    }
+    if (info.city.trim().length < 2) {
+      next.city = "نام شهر را وارد کنید.";
+    }
+    if (info.address.trim().length < 10) {
+      next.address = "آدرس کامل (خیابان، کوچه، پلاک، واحد) را وارد کنید.";
+    }
+    if (!/^\d{10}$/.test(normalizePostalCode(info.postalCode))) {
+      next.postalCode = "کد پستی باید ۱۰ رقم باشد.";
+    }
+    setErrors(next);
+    return Object.keys(next).length === 0;
+  }
+
+  function goToPayment() {
+    if (!validateInfo()) return;
+    setStep(2);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
   async function handlePayOnline() {
-    const { name, phone, address } = customer;
-    if (!name.trim() || !phone.trim()) {
-      alert("لطفاً نام و شماره تماس را وارد کنید.");
+    if (!validateInfo()) {
+      setStep(1);
       return;
     }
 
-    const description = `سفارش برنج — ${items.length} محصول — مجموع ${priceFmt(totalPrice)} تومان`;
+    const mobile = normalizeMobile(info.phone);
+    const postalCode = normalizePostalCode(info.postalCode);
+    const description = `سفارش — ${items.length} محصول — مجموع ${priceFmt(totalPrice)} تومان`;
     // قیمت نهایی در سرور از روی همین اقلام دوباره محاسبه می‌شود.
     const paymentItems = items.map((i) => ({
       id: i.id,
@@ -284,16 +612,40 @@ const Checkout = () => {
     }));
 
     try {
+      setPaying(true);
       const result = await requestPayment({
         amount: totalPrice,
         items: paymentItems,
         description,
-        customer_name: name.trim(),
-        customer_mobile: phone.trim(),
-        customer_address: address.trim(),
+        customer_name: info.name.trim(),
+        customer_email: info.email.trim(),
+        customer_mobile: mobile,
+        customer_address: info.address.trim(),
+        customer_province: info.province,
+        customer_city: info.city.trim(),
+        customer_postal_code: postalCode,
+        customer_notes: info.notes.trim(),
       });
 
       if (!result.ok || !result.authority) {
+        if (result.fields && Object.keys(result.fields).length > 0) {
+          const map: Record<string, keyof CheckoutInfo> = {
+            customer_name: "name",
+            customer_mobile: "phone",
+            customer_province: "province",
+            customer_city: "city",
+            customer_address: "address",
+            customer_postal_code: "postalCode",
+            customer_email: "email",
+          };
+          const nextErrors: Record<string, string> = {};
+          for (const [key, message] of Object.entries(result.fields)) {
+            const field = map[key];
+            if (field) nextErrors[field] = message;
+          }
+          setErrors(nextErrors);
+          setStep(1);
+        }
         alert(result.message || "خطا در ایجاد پرداخت. لطفاً دوباره تلاش کنید.");
         return;
       }
@@ -305,7 +657,16 @@ const Checkout = () => {
         amount: totalPrice,
         authority: result.authority,
         status: "pending",
-        customer: { name, phone, address },
+        customer: {
+          name: info.name.trim(),
+          phone: mobile,
+          email: info.email.trim(),
+          province: info.province,
+          city: info.city.trim(),
+          address: info.address.trim(),
+          postal_code: postalCode,
+          notes: info.notes.trim(),
+        },
         items: items.map((i) => ({
           id: i.id,
           name: i.name,
@@ -321,6 +682,8 @@ const Checkout = () => {
     } catch (err) {
       alert("خطا در اتصال به سرور پرداخت. لطفاً چند لحظه بعد دوباره تلاش کنید.");
       console.error(err);
+    } finally {
+      setPaying(false);
     }
   }
 };

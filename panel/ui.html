@@ -671,7 +671,7 @@ function renderOrders() {
   if (q) {
     rows = rows.filter((o) => {
       const c = o.customer || {};
-      return [o.id, o.ref_id, c.name, c.mobile, c.address, c.email]
+      return [o.id, o.ref_id, c.name, c.mobile, c.address, c.email, c.province, c.city, c.postal_code]
         .filter(Boolean)
         .join(' ')
         .toLowerCase()
@@ -711,7 +711,10 @@ function orderCard(o) {
         <div>
           <div><b>${esc(c.name || 'بدون نام')}</b></div>
           ${c.mobile ? `<div class="muted" dir="ltr"><a href="tel:${esc(c.mobile)}">${esc(c.mobile)}</a></div>` : ''}
+          ${c.province || c.city ? `<div class="muted">${esc([c.province, c.city].filter(Boolean).join(' — '))}</div>` : ''}
           ${c.address ? `<div class="muted">${esc(c.address)}</div>` : ''}
+          ${c.postal_code ? `<div class="muted">کد پستی: <span dir="ltr">${esc(c.postal_code)}</span></div>` : ''}
+          ${c.notes ? `<div class="muted">توضیحات: ${esc(c.notes)}</div>` : ''}
           ${c.email ? `<div class="muted" dir="ltr">${esc(c.email)}</div>` : ''}
         </div>
         <ul class="order-items">${items || '<li>—</li>'}</ul>
