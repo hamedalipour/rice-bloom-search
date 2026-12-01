@@ -263,8 +263,8 @@ writeRoute('/contact', {
   jsonLd: [breadcrumbJsonLd([HOME, { name: 'تماس با ما', path: '/contact' }])],
 });
 
-// صفحات کاربردی (بدون ایندکس) — بدون این مسیرها، بازدید مستقیم /cart/،
-// /checkout/ و /checkout/payment/ روی گیت‌هاب پیجز به ۴۰۴ می‌خورد.
+// صفحات کاربردی (بدون ایندکس) — بدون این دو مسیر، بازدید مستقیم /cart/ و
+// /checkout/ روی گیت‌هاب پیجز به ۴۰۴ می‌خورد و سبد خرید باز نمی‌شود.
 writeRoute('/cart', {
   title: 'سبد خرید | عطر شالیزار',
   description: 'سبد خرید فروشگاه عطر شالیزار؛ مرور محصولات انتخابی، ویرایش تعداد و ادامه فرایند خرید.',
@@ -272,12 +272,7 @@ writeRoute('/cart', {
 });
 writeRoute('/checkout', {
   title: 'ثبت سفارش | فروشگاه عطر شالیزار',
-  description: 'مرور سبد خرید و ادامهٔ ثبت سفارش برنج و چای ایرانی از فروشگاه عطر شالیزار.',
-  noindex: true,
-});
-writeRoute('/checkout/payment', {
-  title: 'اطلاعات ارسال و پرداخت | فروشگاه عطر شالیزار',
-  description: 'تکمیل اطلاعات ارسال و پرداخت امن سفارش از فروشگاه عطر شالیزار.',
+  description: 'نهایی کردن سفارش برنج و چای ایرانی؛ انتخاب روش پرداخت و ارسال.',
   noindex: true,
 });
 
@@ -354,6 +349,6 @@ for (const b of blogPosts) {
 }
 
 console.log(
-  `✅ SPA routes generated: ${7 + categoryPages.length + products.length + blogPosts.length} pages ` +
-    `(static 4 + 3 transactional + ${categoryPages.length} categories + ${products.length} products + ${blogPosts.length} posts)`,
+  `✅ SPA routes generated: ${6 + categoryPages.length + products.length + blogPosts.length} pages ` +
+    `(static 4 + 2 transactional + ${categoryPages.length} categories + ${products.length} products + ${blogPosts.length} posts)`,
 );

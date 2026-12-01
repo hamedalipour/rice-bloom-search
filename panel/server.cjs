@@ -1136,7 +1136,7 @@ app.get('/api/payment/verify', async (req, res) => {
   const redirectFail = () =>
     res.redirect(
       302,
-      `${frontendBase()}/checkout/payment/?payment=fail${
+      `${frontendBase()}/checkout/?payment=fail${
         authority ? `&authority=${encodeURIComponent(authority)}` : ''
       }`,
     );
@@ -1158,7 +1158,7 @@ app.get('/api/payment/verify', async (req, res) => {
   if (result.ok) {
     return res.redirect(
       302,
-      `${frontendBase()}/checkout/payment/?payment=success&authority=${encodeURIComponent(
+      `${frontendBase()}/checkout/?payment=success&authority=${encodeURIComponent(
         authority,
       )}`,
     );
