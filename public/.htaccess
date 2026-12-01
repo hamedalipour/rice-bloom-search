@@ -13,14 +13,14 @@ AddDefaultCharset UTF-8
   # ۰) مسیر تمدید گواهی Let's Encrypt هرگز ریدایرکت/بلاک نشود
   RewriteRule ^\.well-known/acme-challenge/ - [L]
 
-  # ۱) انتقال اجباری به HTTPS (با احترام به پروکسی)
+  # ۱) یکسان‌سازی دامنه: www → بدون www (همیشه https، در یک پرش)
+  RewriteCond %{HTTP_HOST} ^www\.(.+)$ [NC]
+  RewriteRule ^ https://%1%{REQUEST_URI} [L,R=301]
+
+  # ۲) انتقال اجباری به HTTPS (با احترام به پروکسی)
   RewriteCond %{HTTPS} !=on
   RewriteCond %{HTTP:X-Forwarded-Proto} !https [NC]
   RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
-
-  # ۲) یکسان‌سازی دامنه: www → بدون www (canonical سایت)
-  RewriteCond %{HTTP_HOST} ^www\.(.+)$ [NC]
-  RewriteRule ^ https://%1%{REQUEST_URI} [L,R=301]
 </IfModule>
 
 # صفحه ۴۰۴ اختصاصی (به‌جای index.html تا soft-404 ایجاد نشود)
