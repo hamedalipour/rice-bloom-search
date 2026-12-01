@@ -45,6 +45,26 @@
   .checkbox-row { display: flex; align-items: center; gap: 6px; margin-top: 12px; }
   .checkbox-row input { width: auto; }
   .preview { width: 120px; height: 120px; object-fit: cover; border-radius: 10px; border: 1px solid #e2e8e6; }
+  /* ---------- سفارش‌ها ---------- */
+  nav button .badge { background: #f97316; color: #fff; border-radius: 999px; font-size: 11px; padding: 1px 7px; margin-inline-start: 4px; font-weight: bold; }
+  .orders-toolbar input, .orders-toolbar select { width: auto; }
+  .order-card { border: 1px solid #e2e8e6; border-radius: 10px; padding: 12px 14px; margin-bottom: 10px; background: #fafcfa; }
+  .order-card .order-head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
+  .order-card .order-body { display: grid; grid-template-columns: 1.1fr 1.6fr; gap: 14px; }
+  .order-card .order-items { margin: 0; padding-inline-start: 18px; font-size: 13px; color: #374151; }
+  .order-card .muted { color: #6b7280; font-size: 12px; }
+  .order-card .spacer { flex: 1; }
+  .pill { display: inline-block; border-radius: 999px; padding: 2px 10px; font-size: 12px; font-weight: bold; }
+  .pill.paid { background: #dcfce7; color: #166534; }
+  .pill.pending { background: #fef3c7; color: #92400e; }
+  .pill.failed { background: #fee2e2; color: #991b1b; }
+  .pill.canceled { background: #e5e7eb; color: #374151; }
+  .status-line { padding: 8px 10px; border-radius: 8px; font-size: 13px; margin-bottom: 10px; }
+  .status-line.ok { background: #dcfce7; color: #166534; }
+  .status-line.hint { background: #eff6ff; color: #1e40af; }
+  .status-line.err { background: #fee2e2; color: #991b1b; }
+  .status-line .btn { margin-inline-start: 8px; }
+  @media (max-width: 700px) { .order-card .order-body { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
@@ -54,6 +74,7 @@
   <nav>
     <button data-tab="products" class="active">محصولات</button>
     <button data-tab="blog">وبلاگ</button>
+    <button data-tab="orders">سفارش‌ها <span id="orders-badge" class="badge hidden"></span></button>
     <button data-tab="assets">تصاویر</button>
     <button data-tab="publish">انتشار در گیت‌هاب</button>
   </nav>
@@ -194,6 +215,26 @@
     </div>
   </section>
 
+  <!-- ================= سفارش‌ها ================= -->
+  <section id="tab-orders">
+    <div class="card">
+      <div class="toolbar orders-toolbar">
+        <button class="btn" onclick="loadOrders(true)">🔄 بروزرسانی</button>
+        <select id="orders-filter" onchange="renderOrders()">
+          <option value="all">همهٔ سفارش‌ها</option>
+          <option value="paid">پرداخت‌شده</option>
+          <option value="pending">در انتظار پرداخت</option>
+          <option value="failed">ناموفق</option>
+          <option value="canceled">لغوشده</option>
+        </select>
+        <input type="text" id="orders-search" placeholder="جستجو: نام، موبایل، کد رهگیری…" oninput="renderOrders()" />
+        <span id="orders-summary" style="color:#6b7280;font-size:13px"></span>
+      </div>
+      <div id="notify-hint"></div>
+      <div id="orders-list"><p style="color:#6b7280">در حال دریافت سفارش‌ها…</p></div>
+    </div>
+  </section>
+
   <!-- ================= انتشار ================= -->
   <section id="tab-publish">
     <div class="card">
@@ -245,6 +286,7 @@ document.querySelectorAll('nav button').forEach(btn => {
     btn.classList.add('active');
     $('tab-' + btn.dataset.tab).classList.add('active');
     if (btn.dataset.tab === 'publish') refreshGitStatus();
+    if (btn.dataset.tab === 'orders') loadOrders();
   });
 });
 
@@ -527,8 +569,165 @@ async function publish() {
   }
 }
 
+/* ---------- سفارش‌ها ---------- */
+let orders = [];
+const ORDER_STATUS = {
+  paid: { label: 'پرداخت‌شده', cls: 'paid' },
+  pending: { label: 'در انتظار پرداخت', cls: 'pending' },
+  failed: { label: 'ناموفق', cls: 'failed' },
+  canceled: { label: 'لغوشده', cls: 'canceled' },
+};
+const NOTIFY_LABEL = { telegram: 'تلگرام', bale: 'بله', webhook: 'وب‌هوک' };
+
+function ordersTabActive() {
+  const s = $('tab-orders');
+  return s && s.classList.contains('active');
+}
+
+function markOrdersSeen() {
+  localStorage.setItem('atreOrdersSeenAt', new Date().toISOString());
+  updateOrdersBadge();
+}
+
+function updateOrdersBadge() {
+  const badge = $('orders-badge');
+  if (!badge) return;
+  const seen = localStorage.getItem('atreOrdersSeenAt') || '';
+  const count = orders.filter(
+    (o) => o.status === 'paid' && (o.paid_at || o.updated_at || '') > seen,
+  ).length;
+  badge.textContent = count ? fa(count) : '';
+  badge.classList.toggle('hidden', !count);
+}
+
+async function loadOrders(manual) {
+  const list = $('orders-list');
+  if (manual && list) list.innerHTML = '<p style="color:#6b7280">در حال دریافت…</p>';
+  try {
+    const res = await API('/api/orders');
+    orders = res.orders || [];
+    renderOrders();
+    updateOrdersBadge();
+    if (ordersTabActive()) markOrdersSeen();
+    refreshNotifyStatus();
+  } catch (e) {
+    if (list) list.innerHTML = `<div class="status-line err">❌ ${esc(e.message)}</div>`;
+  }
+}
+
+async function refreshNotifyStatus() {
+  const box = $('notify-hint');
+  if (!box) return;
+  try {
+    const st = await API('/api/notify/status');
+    if (st.channels && st.channels.length) {
+      box.innerHTML =
+        '🔔 اطلاع‌رسانی فعال است: ' +
+        st.channels.map((c) => esc(NOTIFY_LABEL[c] || c)).join('، ') +
+        ' <button class="btn secondary small" onclick="sendTestNotify()">ارسال پیام آزمایشی</button>';
+      box.className = 'status-line ok';
+    } else {
+      box.innerHTML =
+        '🔔 هنوز کانال اطلاع‌رسانی تنظیم نشده است. با پر کردن ' +
+        '<code dir="ltr">BALE_BOT_TOKEN</code> و <code dir="ltr">BALE_CHAT_ID</code> ' +
+        '(یا تلگرام/وب‌هوک) در <code dir="ltr">.env</code>، بعد از هر خرید موفق فوراً پیام می‌گیری. ' +
+        'راهنمای کامل در <code dir="ltr">deploy/README.md</code>.';
+      box.className = 'status-line hint';
+    }
+  } catch (e) {
+    box.textContent = 'وضعیت اطلاع‌رسانی خوانده نشد: ' + e.message;
+    box.className = 'status-line err';
+  }
+}
+
+async function sendTestNotify() {
+  try {
+    const res = await API('/api/notify/test', { method: 'POST' });
+    const lines = (res.results || []).map(
+      (r) =>
+        `${NOTIFY_LABEL[r.channel] || r.channel}: ${
+          r.ok ? '✅ ارسال شد' : '❌ ' + (r.error || r.status || 'ناموفق')
+        }`,
+    );
+    alert(lines.join('\n') || 'پیام ارسال شد.');
+  } catch (e) {
+    alert('❌ ' + e.message);
+  }
+}
+
+function renderOrders() {
+  const list = $('orders-list');
+  if (!list) return;
+  const filter = $('orders-filter').value;
+  const q = ($('orders-search').value || '').trim().toLowerCase();
+
+  const paid = orders.filter((o) => o.status === 'paid');
+  const revenue = paid.reduce((sum, o) => sum + Number(o.amount || 0), 0);
+  $('orders-summary').textContent =
+    `${fa(paid.length)} سفارش پرداخت‌شده · مجموع ${fa(revenue)} تومان`;
+
+  let rows = orders;
+  if (filter !== 'all') rows = rows.filter((o) => o.status === filter);
+  if (q) {
+    rows = rows.filter((o) => {
+      const c = o.customer || {};
+      return [o.id, o.ref_id, c.name, c.mobile, c.address, c.email]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase()
+        .includes(q);
+    });
+  }
+
+  if (!rows.length) {
+    list.innerHTML = '<p style="color:#6b7280">سفارشی با این فیلتر پیدا نشد.</p>';
+    return;
+  }
+  list.innerHTML = rows.map(orderCard).join('');
+}
+
+function orderCard(o) {
+  const c = o.customer || {};
+  const st = ORDER_STATUS[o.status] || { label: o.status || '—', cls: '' };
+  const when = o.paid_at || o.created_at;
+  const items = (o.items || [])
+    .map(
+      (i) =>
+        `<li>${esc(i.name)}${i.weight ? ` — ${esc(i.weight)}` : ''} × ${fa(i.quantity)} = ${fa(
+          Number(i.unit_price || 0) * Number(i.quantity || 0),
+        )} تومان</li>`,
+    )
+    .join('');
+  return `
+    <div class="order-card">
+      <div class="order-head">
+        <span class="pill ${st.cls}">${esc(st.label)}</span>
+        <b>${fa(o.amount)} تومان</b>
+        <span class="muted">${when ? new Date(when).toLocaleString('fa-IR', { timeZone: 'Asia/Tehran' }) : ''}</span>
+        <span class="spacer"></span>
+        ${o.ref_id ? `<span class="muted">کد رهگیری: <span dir="ltr">${esc(o.ref_id)}</span></span>` : ''}
+      </div>
+      <div class="order-body">
+        <div>
+          <div><b>${esc(c.name || 'بدون نام')}</b></div>
+          ${c.mobile ? `<div class="muted" dir="ltr"><a href="tel:${esc(c.mobile)}">${esc(c.mobile)}</a></div>` : ''}
+          ${c.address ? `<div class="muted">${esc(c.address)}</div>` : ''}
+          ${c.email ? `<div class="muted" dir="ltr">${esc(c.email)}</div>` : ''}
+        </div>
+        <ul class="order-items">${items || '<li>—</li>'}</ul>
+      </div>
+      <div class="muted" dir="ltr" style="font-size:11px">#${esc(o.id)}</div>
+    </div>`;
+}
+
+// بروزرسانی خودکار لیست سفارش‌ها فقط وقتی تب آن باز است
+setInterval(() => {
+  if (ordersTabActive()) loadOrders();
+}, 60000);
+
 /* شروع */
 loadAll();
+loadOrders();
 </script>
 </body>
 </html>

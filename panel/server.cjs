@@ -100,6 +100,23 @@ const ALLOWED_ORIGINS = (
   .map((s) => s.trim())
   .filter(Boolean);
 
+// ---- اطلاع‌رسانی سفارش (بله / تلگرام / وب‌هوک) ----
+// هر کانالی که تنظیم شود، بعد از هر پرداخت موفق پیام می‌گیرد.
+// بله برای سرورهای ایرانی مطمئن‌ترین گزینه است؛ تلگرام هم پشتیبانی می‌شود.
+const TELEGRAM_BOT_TOKEN = (process.env.TELEGRAM_BOT_TOKEN || '').trim();
+const TELEGRAM_CHAT_ID = (process.env.TELEGRAM_CHAT_ID || '').trim();
+const BALE_BOT_TOKEN = (process.env.BALE_BOT_TOKEN || '').trim();
+const BALE_CHAT_ID = (process.env.BALE_CHAT_ID || '').trim();
+const ORDER_WEBHOOK_URL = (process.env.ORDER_WEBHOOK_URL || '').trim();
+
+function notifyChannels() {
+  const channels = [];
+  if (TELEGRAM_BOT_TOKEN && TELEGRAM_CHAT_ID) channels.push('telegram');
+  if (BALE_BOT_TOKEN && BALE_CHAT_ID) channels.push('bale');
+  if (ORDER_WEBHOOK_URL) channels.push('webhook');
+  return channels;
+}
+
 function frontendBase() {
   return (process.env.FRONTEND_BASE_URL || 'https://atre-shalizar.ir').replace(
     /\/+$/,
@@ -117,6 +134,123 @@ function apiPublicBase(req) {
   const isLocal = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(host);
   const proto = forwarded || (isLocal ? req.protocol : 'https');
   return `${proto}://${host}`;
+}
+
+// ---- ساخت متن پیام سفارش ----
+function faNumber(n) {
+  return Number(n || 0).toLocaleString('fa-IR');
+}
+
+function faDateTime(iso) {
+  try {
+    return new Date(iso || Date.now()).toLocaleString('fa-IR', {
+      timeZone: 'Asia/Tehran',
+      dateStyle: 'short',
+      timeStyle: 'short',
+    });
+  } catch (e) {
+    return String(iso || '');
+  }
+}
+
+function orderNotificationText(order) {
+  const c = order.customer || {};
+  const items = (order.items || [])
+    .map(
+      (i) =>
+        `• ${i.name}${i.weight ? ` (${i.weight})` : ''} × ${faNumber(i.quantity)} = ${faNumber(
+          Number(i.unit_price || 0) * Number(i.quantity || 0),
+        )} تومان`,
+    )
+    .join('\n');
+
+  const lines = [
+    '🌾 سفارش پرداخت‌شده — عطر شالیزار',
+    '',
+    `💳 مبلغ: ${faNumber(order.amount)} تومان`,
+    `🧾 کد رهگیری: ${order.ref_id || '—'}`,
+    `🕒 زمان: ${faDateTime(order.paid_at)}`,
+    '',
+    '📦 اقلام:',
+    items || '—',
+    '',
+    `👤 نام: ${c.name || '—'}`,
+    `📱 موبایل: ${c.mobile || '—'}`,
+  ];
+  if (c.address) lines.push(`📍 آدرس: ${c.address}`);
+  if (c.email) lines.push(`✉️ ایمیل: ${c.email}`);
+  lines.push('', 'دیدن سفارش‌ها: https://api.atre-shalizar.ir/');
+
+  // سقف پیام تلگرام/بله ۴۰۹۶ کاراکتر است.
+  const text = lines.join('\n');
+  return text.length > 3900 ? `${text.slice(0, 3900)}…` : text;
+}
+
+async function postJson(url, body) {
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const text = await res.text().catch(() => '');
+  return { ok: res.ok, status: res.status, body: text.slice(0, 300) };
+}
+
+async function notifyPaidOrder(order) {
+  const channels = notifyChannels();
+  if (!channels.length) {
+    console.log(
+      `سفارش ${order.id} پرداخت شد اما هیچ کانال اطلاع‌رسانی تنظیم نشده است.`,
+    );
+    return [];
+  }
+
+  const text = orderNotificationText(order);
+  const results = [];
+
+  if (TELEGRAM_BOT_TOKEN && TELEGRAM_CHAT_ID) {
+    try {
+      const r = await postJson(
+        `https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage`,
+        { chat_id: TELEGRAM_CHAT_ID, text, disable_web_page_preview: true },
+      );
+      results.push({ channel: 'telegram', ...r });
+    } catch (e) {
+      results.push({ channel: 'telegram', ok: false, error: e.message });
+    }
+  }
+
+  if (BALE_BOT_TOKEN && BALE_CHAT_ID) {
+    try {
+      const r = await postJson(
+        `https://tapi.bale.ai/bot${BALE_BOT_TOKEN}/sendMessage`,
+        { chat_id: BALE_CHAT_ID, text },
+      );
+      results.push({ channel: 'bale', ...r });
+    } catch (e) {
+      results.push({ channel: 'bale', ok: false, error: e.message });
+    }
+  }
+
+  if (ORDER_WEBHOOK_URL) {
+    try {
+      const r = await postJson(ORDER_WEBHOOK_URL, {
+        event: 'order.paid',
+        order,
+        text,
+      });
+      results.push({ channel: 'webhook', ...r });
+    } catch (e) {
+      results.push({ channel: 'webhook', ok: false, error: e.message });
+    }
+  }
+
+  for (const r of results) {
+    console.log(
+      `اطلاع‌رسانی ${r.channel}: ${r.ok ? 'موفق' : `ناموفق (${r.error || r.status || '?'})`}`,
+    );
+  }
+  return results;
 }
 
 const app = express();
@@ -324,6 +458,7 @@ app.get('/api/health', (req, res) => {
     node: process.version,
     sandbox: ZARINPAL_SANDBOX,
     merchantConfigured: Boolean(ZARINPAL_MERCHANT_ID),
+    notifyChannels: notifyChannels(),
   });
 });
 
@@ -900,6 +1035,20 @@ async function verifyAuthority(authority) {
     }
   });
 
+  if (paid) {
+    const paidOrder = {
+      ...order,
+      status: 'paid',
+      ref_id: refId || order.ref_id || null,
+      card_pan: cardPan || order.card_pan || null,
+      paid_at: order.paid_at || new Date().toISOString(),
+    };
+    // بدون await: کاربر نباید برای ارسال پیام، معطلِ درگاه بماند.
+    notifyPaidOrder(paidOrder).catch((e) =>
+      console.log('اطلاع‌رسانی سفارش ناموفق: ' + e.message),
+    );
+  }
+
   return {
     ok: paid,
     code,
@@ -975,6 +1124,49 @@ app.get('/api/orders', (_req, res) => {
     res.json({ ok: true, orders });
   } catch (e) {
     res.status(500).json({ ok: false, error: e.message });
+  }
+});
+
+// ---- وضعیت کانال‌های اطلاع‌رسانی ----
+app.get('/api/notify/status', (_req, res) => {
+  res.json({ ok: true, channels: notifyChannels() });
+});
+
+// ---- ارسال پیام آزمایشی به کانال‌های تنظیم‌شده ----
+app.post('/api/notify/test', async (_req, res) => {
+  const sample = {
+    id: `TEST-${Date.now()}`,
+    amount: 325000,
+    currency: 'IRT',
+    status: 'paid',
+    ref_id: 'TEST-000000',
+    paid_at: new Date().toISOString(),
+    items: [
+      {
+        name: 'چای سیاه لاهیجان درجه یک (قلم)',
+        weight: 'نیم کیلو گرم',
+        quantity: 1,
+        unit_price: 325000,
+      },
+    ],
+    customer: {
+      name: 'پیام آزمایشی',
+      mobile: '09120000000',
+      address: 'این پیام فقط برای تست اطلاع‌رسانی است.',
+    },
+  };
+  try {
+    const results = await notifyPaidOrder(sample);
+    if (!results.length) {
+      return res.status(400).json({
+        ok: false,
+        error:
+          'هیچ کانال اطلاع‌رسانی تنظیم نشده است. در .env یکی از بله/تلگرام/وب‌هوک را پر کنید.',
+      });
+    }
+    return res.json({ ok: results.some((r) => r.ok), results });
+  } catch (e) {
+    return res.status(500).json({ ok: false, error: e.message });
   }
 });
 
