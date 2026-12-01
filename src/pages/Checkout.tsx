@@ -9,11 +9,16 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Phone, ShoppingCart, Trash2, MapPin, CreditCard, Loader2, ShieldCheck, Minus, Plus } from "lucide-react";
+import { requestPayment, zarinpalStartUrl, priceFmt } from "@/lib/zarinpal";
 import {
-  requestPayment,
-  zarinpalStartUrl,
-  priceFmt,
-} from "@/lib/zarinpal";
+  DEFAULT_SHIPPING_METHOD,
+  type ShippingMethodId,
+  totalWeightGrams,
+  shippingCostFor,
+  shippingLabel,
+  isPayOnDelivery,
+  shippingOptions,
+} from "@/lib/shipping";
 
 const ORDER_PHONE = "09354299785";
 
@@ -114,6 +119,14 @@ const Checkout = () => {
   const [step, setStep] = useState<1 | 2>(1);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [paying, setPaying] = useState(false);
+  const [shippingMethod, setShippingMethod] =
+    useState<ShippingMethodId>(DEFAULT_SHIPPING_METHOD);
+
+  // وزن و هزینهٔ ارسال از روی اقلام سبد محاسبه می‌شود.
+  const orderGrams = totalWeightGrams(items);
+  const shippingCost = shippingCostFor(shippingMethod, orderGrams);
+  const grandTotal = totalPrice + shippingCost;
+  const payOnDelivery = isPayOnDelivery(shippingMethod);
 
   // پیش‌نویس اطلاعات تا با رفرش/بازگشت از درگاه پاک نشود.
   useEffect(() => {
@@ -305,9 +318,23 @@ const Checkout = () => {
                     </div>
                   ))}
 
-                  <div className="border-t pt-4 flex justify-between items-center text-lg font-bold">
-                    <span>مجموع کل:</span>
-                    <span className="text-primary">{priceFmt(totalPrice)} تومان</span>
+                  <div className="border-t pt-4 space-y-2 text-sm">
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">جمع کالاها:</span>
+                      <span>{priceFmt(totalPrice)} تومان</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">
+                        هزینهٔ {shippingLabel(shippingMethod)}:
+                      </span>
+                      <span>
+                        {payOnDelivery ? "به عهدهٔ مشتری (هنگام تحویل)" : `${priceFmt(shippingCost)} تومان`}
+                      </span>
+                    </div>
+                    <div className="flex justify-between items-center text-lg font-bold pt-2 border-t">
+                      <span>{payOnDelivery ? "مبلغ قابل پرداخت:" : "مبلغ قابل پرداخت (با ارسال):"}</span>
+                      <span className="text-primary">{priceFmt(grandTotal)} تومان</span>
+                    </div>
                   </div>
                 </div>
               </CardContent>
@@ -462,6 +489,38 @@ const Checkout = () => {
                       </div>
 
                       <div>
+                        <Label>روش ارسال *</Label>
+                        <div className="space-y-2 mt-1">
+                          {shippingOptions(orderGrams, priceFmt).map((option) => (
+                            <label
+                              key={option.id}
+                              className={`flex items-start gap-3 rounded-lg border p-3 text-sm cursor-pointer transition-colors ${
+                                shippingMethod === option.id
+                                  ? "border-green-600 bg-green-50"
+                                  : "border-input bg-white hover:border-green-300"
+                              }`}
+                            >
+                              <input
+                                type="radio"
+                                name="shipping-method"
+                                className="mt-1 accent-green-600"
+                                value={option.id}
+                                checked={shippingMethod === option.id}
+                                onChange={() => setShippingMethod(option.id)}
+                              />
+                              <span>
+                                <span className="font-medium block">{option.label}</span>
+                                <span className="text-muted-foreground leading-6">{option.hint}</span>
+                              </span>
+                            </label>
+                          ))}
+                        </div>
+                        <p className="text-xs text-muted-foreground mt-2">
+                          وزن تقریبی سفارش: {priceFmt(orderGrams / 1000)} کیلوگرم
+                        </p>
+                      </div>
+
+                      <div>
                         <Label htmlFor="customer-email">ایمیل (اختیاری)</Label>
                         <Input
                           id="customer-email"
@@ -547,6 +606,24 @@ const Checkout = () => {
                         <span className="text-muted-foreground">آدرس: </span>
                         <span>{info.address}</span>
                       </div>
+                      <div className="flex justify-between gap-3">
+                        <span className="text-muted-foreground">روش ارسال:</span>
+                        <span className="font-medium">{shippingLabel(shippingMethod)}</span>
+                      </div>
+                      <div className="flex justify-between gap-3">
+                        <span className="text-muted-foreground">هزینهٔ ارسال:</span>
+                        <span>
+                          {payOnDelivery
+                            ? "به عهدهٔ مشتری (هنگام تحویل)"
+                            : `${priceFmt(shippingCost)} تومان`}
+                        </span>
+                      </div>
+                      <div className="flex justify-between gap-3 border-t pt-2">
+                        <span className="text-muted-foreground">مبلغ قابل پرداخت:</span>
+                        <span className="font-bold text-green-700">
+                          {priceFmt(grandTotal)} تومان
+                        </span>
+                      </div>
                       {info.notes && (
                         <div>
                           <span className="text-muted-foreground">توضیحات: </span>
@@ -574,8 +651,15 @@ const Checkout = () => {
                       )}
                       {paying
                         ? "در حال انتقال به درگاه..."
-                        : `پرداخت ${priceFmt(totalPrice)} تومان`}
+                        : `پرداخت ${priceFmt(grandTotal)} تومان`}
                     </Button>
+
+                    {payOnDelivery && (
+                      <p className="text-xs text-muted-foreground leading-6">
+                        هزینهٔ ارسال {shippingLabel(shippingMethod)} هنگام تحویل مرسوله توسط
+                        مشتری پرداخت می‌شود و در مبلغ آنلاین لحاظ نشده است.
+                      </p>
+                    )}
 
                     <div className="rounded-lg bg-muted p-3 text-sm border border-border">
                       <p className="flex items-center gap-2 text-muted-foreground leading-6">
@@ -640,7 +724,7 @@ const Checkout = () => {
 
     const mobile = normalizeMobile(info.phone);
     const postalCode = normalizePostalCode(info.postalCode);
-    const description = `سفارش — ${items.length} محصول — مجموع ${priceFmt(totalPrice)} تومان`;
+    const description = `سفارش — ${items.length} محصول — ${shippingLabel(shippingMethod)} — مجموع ${priceFmt(grandTotal)} تومان`;
     // قیمت نهایی در سرور از روی همین اقلام دوباره محاسبه می‌شود.
     const paymentItems = items.map((i) => ({
       id: i.id,
@@ -652,7 +736,7 @@ const Checkout = () => {
     try {
       setPaying(true);
       const result = await requestPayment({
-        amount: totalPrice,
+        amount: grandTotal,
         items: paymentItems,
         description,
         customer_name: info.name.trim(),
@@ -663,6 +747,7 @@ const Checkout = () => {
         customer_city: info.city.trim(),
         customer_postal_code: postalCode,
         customer_notes: info.notes.trim(),
+        shipping_method: shippingMethod,
       });
 
       if (!result.ok || !result.authority) {
@@ -692,9 +777,15 @@ const Checkout = () => {
       const order = {
         id: result.orderId || crypto.randomUUID(),
         created_at: new Date().toISOString(),
-        amount: totalPrice,
+        amount: grandTotal,
         authority: result.authority,
         status: "pending",
+        shipping: {
+          method: shippingMethod,
+          label: shippingLabel(shippingMethod),
+          cost: shippingCost,
+          payer: payOnDelivery ? "customer" : "order",
+        },
         customer: {
           name: info.name.trim(),
           phone: mobile,

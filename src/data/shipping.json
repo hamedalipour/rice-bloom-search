@@ -1,0 +1,21 @@
+{
+  "defaultMethod": "post",
+  "methods": {
+    "post": {
+      "label": "پست پیشتاز",
+      "payer": "order",
+      "baseGrams": 500,
+      "baseCost": 60000,
+      "stepGrams": 500,
+      "stepCost": 25000
+    },
+    "tipax": {
+      "label": "تیپاکس",
+      "payer": "customer"
+    },
+    "peyk": {
+      "label": "پیک موتوری",
+      "payer": "customer"
+    }
+  }
+}

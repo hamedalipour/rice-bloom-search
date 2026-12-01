@@ -30,6 +30,7 @@ const ASSET_DIRS = {
 const DATA_FILES = {
   products: path.join(ROOT, 'src', 'data', 'products.json'),
   blogPosts: path.join(ROOT, 'src', 'data', 'blogPosts.json'),
+  shipping: path.join(ROOT, 'src', 'data', 'shipping.json'),
 };
 
 // ---------------------------------------------------------------
@@ -194,13 +195,23 @@ function orderNotificationText(order) {
     `💳 مبلغ: ${faNumber(order.amount)} تومان`,
     `🧾 کد رهگیری: ${order.ref_id || '—'}`,
     `🕒 زمان: ${faDateTime(order.paid_at)}`,
+  ];
+  if (order.shipping && order.shipping.method) {
+    const s = order.shipping;
+    lines.push(
+      s.payer === 'customer'
+        ? `🚚 ارسال: ${s.label} — هزینه هنگام تحویل با مشتری`
+        : `🚚 ارسال: ${s.label} — هزینه ${faNumber(s.cost)} تومان`,
+    );
+  }
+  lines.push(
     '',
     '📦 اقلام:',
     items || '—',
     '',
     `👤 نام: ${c.name || '—'}`,
     `📱 موبایل: ${c.mobile || '—'}`,
-  ];
+  );
   if (c.province || c.city) {
     lines.push(`🗺️ استان/شهر: ${[c.province, c.city].filter(Boolean).join(' — ')}`);
   }
@@ -848,6 +859,102 @@ function calculateOrderTotal(items) {
   return { total, items: normalized };
 }
 
+// ---- روش‌های ارسال و هزینهٔ پست (منبع نرخ: src/data/shipping.json) ----
+const SHIPPING_FALLBACK = {
+  post: {
+    label: 'پست پیشتاز',
+    payer: 'order',
+    baseGrams: 500,
+    baseCost: 60000,
+    stepGrams: 500,
+    stepCost: 25000,
+  },
+  tipax: { label: 'تیپاکس', payer: 'customer' },
+  peyk: { label: 'پیک موتوری', payer: 'customer' },
+};
+
+const SHIPPING_METHOD_IDS = ['post', 'tipax', 'peyk'];
+
+function shippingMethods() {
+  const config = readJson(DATA_FILES.shipping);
+  const methods = config && config.methods;
+  if (!methods || typeof methods !== 'object') return SHIPPING_FALLBACK;
+  return { ...SHIPPING_FALLBACK, ...methods };
+}
+
+/** وزن یک قلم («نیم کیلوگرم»، «1 کیلو گرم»، «۵ کیلوگرم») → گرم */
+function weightToGrams(weight) {
+  const raw = toEnglishDigits(String(weight == null ? '' : weight).trim())
+    .replace(/\u200c/g, ' ')
+    .replace(/ي/g, 'ی')
+    .replace(/ك/g, 'ک');
+  if (!raw) return 1000;
+  if (raw.includes('نیم')) return 500;
+
+  const gramMatch = raw.match(/([\d.]+)\s*گرم/);
+  if (gramMatch) {
+    const grams = parseFloat(gramMatch[1]);
+    if (grams > 0) return Math.round(grams);
+  }
+
+  const kgMatch = raw.match(/([\d.]+)\s*کیلو/);
+  if (kgMatch) {
+    const kg = parseFloat(kgMatch[1]);
+    if (kg > 0) return Math.round(kg * 1000);
+  }
+
+  const bare = raw.match(/^([\d.]+)$/);
+  if (bare) {
+    const kg = parseFloat(bare[1]);
+    if (kg > 0) return Math.round(kg * 1000);
+  }
+
+  return 1000;
+}
+
+function orderWeightGrams(items) {
+  return (items || []).reduce(
+    (sum, item) =>
+      sum + weightToGrams(item.weight) * Math.max(1, Number(item.quantity) || 1),
+    0,
+  );
+}
+
+/** هزینهٔ پست پیشتاز پله‌ای بر اساس وزن */
+function postShippingCost(grams, methodConfig) {
+  const cfg = methodConfig || SHIPPING_FALLBACK.post;
+  const total = Math.max(0, Math.ceil(Number(grams) || 0));
+  const baseGrams = Number(cfg.baseGrams) || 500;
+  const baseCost = Number(cfg.baseCost) || 0;
+  const stepGrams = Number(cfg.stepGrams) || 500;
+  const stepCost = Number(cfg.stepCost) || 0;
+  if (total <= baseGrams) return baseCost;
+  return baseCost + Math.ceil((total - baseGrams) / stepGrams) * stepCost;
+}
+
+/**
+ * اطلاعات ارسال سفارش: هزینهٔ پست به مبلغ اضافه می‌شود؛ تیپاکس و پیک
+ * هزینه‌شان هنگام تحویل با مشتری است.
+ */
+function shippingInfo(method, items) {
+  const id = String(method || '').trim();
+  if (!SHIPPING_METHOD_IDS.includes(id)) return null;
+
+  const methods = shippingMethods();
+  const cfg = methods[id] || SHIPPING_FALLBACK[id] || {};
+  const grams = orderWeightGrams(items);
+  const payer = cfg.payer === 'customer' ? 'customer' : 'order';
+  const cost = payer === 'order' ? postShippingCost(grams, cfg) : 0;
+
+  return {
+    method: id,
+    label: cfg.label || id,
+    payer,
+    cost,
+    grams,
+  };
+}
+
 // ---- درخواست پرداخت (ساخت سفارش + دریافت Authority از درگاه) ----
 app.post('/api/payment/request', paymentRateLimit, async (req, res) => {
   try {
@@ -870,6 +977,7 @@ app.post('/api/payment/request', paymentRateLimit, async (req, res) => {
       customer_city,
       customer_postal_code,
       customer_notes,
+      shipping_method,
     } = req.body || {};
 
     // ---- اعتبارسنجی اطلاعات ارسال (سمت سرور، مستقل از اعتبارسنجی مرورگر) ----
@@ -903,15 +1011,29 @@ app.post('/api/payment/request', paymentRateLimit, async (req, res) => {
 
     // مبلغ نهایی را خود سرور از روی محصولات حساب می‌کند؛ amount کلاینت فقط برای مقایسه است.
     const priced = calculateOrderTotal(items);
+
+    // روش ارسال اجباری است؛ هزینهٔ پست به مبلغ اضافه می‌شود.
+    const shipping = shippingInfo(shipping_method, priced.items);
+    if (!shipping) {
+      return res.status(400).json({
+        ok: false,
+        error: 'روش ارسال را انتخاب کنید (پست پیشتاز، تیپاکس یا پیک موتوری).',
+        fields: { shipping_method: 'روش ارسال را انتخاب کنید.' },
+      });
+    }
+
+    const payable = priced.total + shipping.cost;
     const clientAmount = Number(amount);
     if (
       Number.isFinite(clientAmount) &&
       clientAmount > 0 &&
-      Math.abs(clientAmount - priced.total) > 1
+      Math.abs(clientAmount - payable) > 1
     ) {
       console.warn('Payment amount mismatch', {
         clientAmount,
-        serverAmount: priced.total,
+        serverAmount: payable,
+        itemsTotal: priced.total,
+        shippingCost: shipping.cost,
       });
     }
 
@@ -924,9 +1046,17 @@ app.post('/api/payment/request', paymentRateLimit, async (req, res) => {
       id,
       created_at: now,
       updated_at: now,
-      amount: priced.total,
+      amount: payable,
       currency: 'IRT',
       status: 'pending',
+      items_total: priced.total,
+      shipping: {
+        method: shipping.method,
+        label: shipping.label,
+        cost: shipping.cost,
+        payer: shipping.payer,
+        weight_grams: shipping.grams,
+      },
       items: priced.items,
       customer: {
         name,
@@ -952,7 +1082,7 @@ app.post('/api/payment/request', paymentRateLimit, async (req, res) => {
     const payload = {
       merchant_id: ZARINPAL_MERCHANT_ID,
       currency: 'IRT',
-      amount: priced.total,
+      amount: payable,
       callback_url: callbackUrl,
       description: description || `سفارش ${id}`,
       metadata: {
@@ -1019,7 +1149,9 @@ app.post('/api/payment/request', paymentRateLimit, async (req, res) => {
         ? 'درگاه پرداخت ایجاد شد'
         : gatewayMessage || 'اتصال به درگاه پرداخت ناموفق بود',
       orderId: id,
-      amount: priced.total,
+      amount: payable,
+      itemsTotal: priced.total,
+      shippingCost: shipping.cost,
     });
   } catch (e) {
     const status = /سفارش|محصول|تعداد|وزن|قیمت/.test(e.message) ? 400 : 500;

@@ -716,6 +716,11 @@ function orderCard(o) {
           ${c.postal_code ? `<div class="muted">کد پستی: <span dir="ltr">${esc(c.postal_code)}</span></div>` : ''}
           ${c.notes ? `<div class="muted">توضیحات: ${esc(c.notes)}</div>` : ''}
           ${c.email ? `<div class="muted" dir="ltr">${esc(c.email)}</div>` : ''}
+          ${o.shipping ? `<div class="muted">🚚 ${esc(o.shipping.label || o.shipping.method)}${
+            o.shipping.payer === 'customer'
+              ? ' — هزینه هنگام تحویل با مشتری'
+              : ` — ${fa(o.shipping.cost)} تومان`
+          }</div>` : ''}
         </div>
         <ul class="order-items">${items || '<li>—</li>'}</ul>
       </div>
