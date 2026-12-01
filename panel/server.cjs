@@ -870,7 +870,12 @@ const SHIPPING_FALLBACK = {
     stepCost: 25000,
   },
   tipax: { label: 'تیپاکس', payer: 'customer' },
-  peyk: { label: 'پیک موتوری', payer: 'customer' },
+  peyk: {
+    label: 'پیک موتوری',
+    payer: 'customer',
+    availableProvinces: ['تهران'],
+    availableCities: ['لاهیجان'],
+  },
 };
 
 const SHIPPING_METHOD_IDS = ['post', 'tipax', 'peyk'];
@@ -933,15 +938,49 @@ function postShippingCost(grams, methodConfig) {
 }
 
 /**
+ * حذف فاصله/نیم‌فاصله و یکسان‌سازی «ی/ک» برای مقایسهٔ نام استان و شهر
+ */
+function normalizePlaceName(value) {
+  return String(value == null ? '' : value)
+    .replace(/[\s\u200c\u200f\u200e]/g, '')
+    .replace(/ي/g, 'ی')
+    .replace(/ك/g, 'ک');
+}
+
+/**
+ * پیک موتوری فقط برای استان تهران و شهر لاهیجان فعال است
+ * (محدودیت‌ها در src/data/shipping.json قابل تنظیم‌اند).
+ */
+function isShippingMethodAvailable(id, methodConfig, location) {
+  if (id !== 'peyk') return true;
+  const cfg = methodConfig || {};
+  const provinces = Array.isArray(cfg.availableProvinces) ? cfg.availableProvinces : [];
+  const cities = Array.isArray(cfg.availableCities) ? cfg.availableCities : [];
+  // اگر محدودیتی تنظیم نشده باشد، پیک برای همه فعال است.
+  if (provinces.length === 0 && cities.length === 0) return true;
+
+  const province = normalizePlaceName(location && location.province);
+  const city = normalizePlaceName(location && location.city);
+  const provinceOk =
+    province.length > 0 &&
+    provinces.some((p) => normalizePlaceName(p) === province);
+  const cityOk =
+    city.length > 0 && cities.some((c) => normalizePlaceName(c) === city);
+  return provinceOk || cityOk;
+}
+
+/**
  * اطلاعات ارسال سفارش: هزینهٔ پست به مبلغ اضافه می‌شود؛ تیپاکس و پیک
  * هزینه‌شان هنگام تحویل با مشتری است.
  */
-function shippingInfo(method, items) {
+function shippingInfo(method, items, location) {
   const id = String(method || '').trim();
   if (!SHIPPING_METHOD_IDS.includes(id)) return null;
 
   const methods = shippingMethods();
   const cfg = methods[id] || SHIPPING_FALLBACK[id] || {};
+  if (!isShippingMethodAvailable(id, cfg, location)) return null;
+
   const grams = orderWeightGrams(items);
   const payer = cfg.payer === 'customer' ? 'customer' : 'order';
   const cost = payer === 'order' ? postShippingCost(grams, cfg) : 0;
@@ -1013,12 +1052,22 @@ app.post('/api/payment/request', paymentRateLimit, async (req, res) => {
     const priced = calculateOrderTotal(items);
 
     // روش ارسال اجباری است؛ هزینهٔ پست به مبلغ اضافه می‌شود.
-    const shipping = shippingInfo(shipping_method, priced.items);
+    // پیک موتوری فقط برای تهران و لاهیجان مجاز است.
+    const shipping = shippingInfo(shipping_method, priced.items, { province, city });
     if (!shipping) {
+      const knownMethod = SHIPPING_METHOD_IDS.includes(
+        String(shipping_method || '').trim(),
+      );
       return res.status(400).json({
         ok: false,
-        error: 'روش ارسال را انتخاب کنید (پست پیشتاز، تیپاکس یا پیک موتوری).',
-        fields: { shipping_method: 'روش ارسال را انتخاب کنید.' },
+        error: knownMethod
+          ? 'پیک موتوری فقط برای تهران و لاهیجان فعال است.'
+          : 'روش ارسال را انتخاب کنید (پست پیشتاز، تیپاکس یا پیک موتوری).',
+        fields: {
+          shipping_method: knownMethod
+            ? 'پیک موتوری فقط برای تهران و لاهیجان فعال است؛ روش ارسال دیگری انتخاب کنید.'
+            : 'روش ارسال را انتخاب کنید.',
+        },
       });
     }
 

@@ -15,7 +15,9 @@
     },
     "peyk": {
       "label": "پیک موتوری",
-      "payer": "customer"
+      "payer": "customer",
+      "availableProvinces": ["تهران"],
+      "availableCities": ["لاهیجان"]
     }
   }
 }

@@ -17,6 +17,7 @@ import {
   shippingCostFor,
   shippingLabel,
   isPayOnDelivery,
+  isShippingMethodAvailable,
   shippingOptions,
 } from "@/lib/shipping";
 
@@ -127,6 +128,15 @@ const Checkout = () => {
   const shippingCost = shippingCostFor(shippingMethod, orderGrams);
   const grandTotal = totalPrice + shippingCost;
   const payOnDelivery = isPayOnDelivery(shippingMethod);
+
+  // پیک موتوری فقط تهران/لاهیجان است؛ با تغییر استان یا شهر، اگر دیگر
+  // قابل استفاده نبود، به پست پیشتاز برگرد و خطای مربوطه را پاک کن.
+  useEffect(() => {
+    if (!isShippingMethodAvailable(shippingMethod, info.province, info.city)) {
+      setShippingMethod(DEFAULT_SHIPPING_METHOD);
+      setErrors((prev) => (prev.shippingMethod ? { ...prev, shippingMethod: "" } : prev));
+    }
+  }, [info.province, info.city, shippingMethod]);
 
   // پیش‌نویس اطلاعات تا با رفرش/بازگشت از درگاه پاک نشود.
   useEffect(() => {
@@ -491,13 +501,18 @@ const Checkout = () => {
                       <div>
                         <Label>روش ارسال *</Label>
                         <div className="space-y-2 mt-1">
-                          {shippingOptions(orderGrams, priceFmt).map((option) => (
+                          {shippingOptions(orderGrams, priceFmt, {
+                            province: info.province,
+                            city: info.city,
+                          }).map((option) => (
                             <label
                               key={option.id}
-                              className={`flex items-start gap-3 rounded-lg border p-3 text-sm cursor-pointer transition-colors ${
-                                shippingMethod === option.id
-                                  ? "border-green-600 bg-green-50"
-                                  : "border-input bg-white hover:border-green-300"
+                              className={`flex items-start gap-3 rounded-lg border p-3 text-sm transition-colors ${
+                                !option.available
+                                  ? "border-input bg-muted/40 opacity-60 cursor-not-allowed"
+                                  : shippingMethod === option.id
+                                    ? "border-green-600 bg-green-50 cursor-pointer"
+                                    : "border-input bg-white hover:border-green-300 cursor-pointer"
                               }`}
                             >
                               <input
@@ -506,6 +521,7 @@ const Checkout = () => {
                                 className="mt-1 accent-green-600"
                                 value={option.id}
                                 checked={shippingMethod === option.id}
+                                disabled={!option.available}
                                 onChange={() => setShippingMethod(option.id)}
                               />
                               <span>
@@ -515,6 +531,9 @@ const Checkout = () => {
                             </label>
                           ))}
                         </div>
+                        {errors.shippingMethod && (
+                          <p className="text-xs text-red-600 mt-1">{errors.shippingMethod}</p>
+                        )}
                         <p className="text-xs text-muted-foreground mt-2">
                           وزن تقریبی سفارش: {priceFmt(orderGrams / 1000)} کیلوگرم
                         </p>
@@ -705,6 +724,10 @@ const Checkout = () => {
     }
     if (!/^\d{10}$/.test(normalizePostalCode(info.postalCode))) {
       next.postalCode = "کد پستی باید ۱۰ رقم باشد.";
+    }
+    if (!isShippingMethodAvailable(shippingMethod, info.province, info.city)) {
+      next.shippingMethod =
+        "پیک موتوری فقط برای تهران و لاهیجان فعال است؛ روش ارسال دیگری انتخاب کنید.";
     }
     setErrors(next);
     return Object.keys(next).length === 0;
