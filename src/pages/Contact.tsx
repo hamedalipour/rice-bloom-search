@@ -15,7 +15,7 @@ const Contact = () => {
   useSEO({
     title: "تماس با عطر شالیزار | تلفن و آدرس فروشگاه در لاهیجان",
     description:
-      "برای سفارش تلفنی برنج ایرانی و چای لاهیجان یا پرسش‌های خود با عطر شالیزار در لاهیجان گیلان تماس بگیرید؛ تلفن ۰۹۳۵۴۲۹۹۷۸۵ – پاسخگویی ۹ تا ۱۴ و ۱۷ تا ۲۲.",
+      "برای سفارش تلفنی برنج ایرانی و چای لاهیجان یا پرسش‌های خود با عطر شالیزار در لاهیجان گیلان تماس بگیرید؛ تلفن ۰۹۹۳۴۵۱۱۳۲۱ – پاسخگویی ۹ تا ۱۴ و ۱۷ تا ۲۲.",
     path: "/contact",
     jsonLd: [
       buildStoreJsonLd(),
@@ -91,7 +91,7 @@ const Contact = () => {
                       </div>
                       <div>
                         <h3 className="font-bold mb-2 text-foreground">تلفن تماس</h3>
-                        <p className="text-muted-foreground" dir="ltr">09354299785</p>
+                        <p className="text-muted-foreground" dir="ltr">09934511321</p>
                         <p className="text-muted-foreground" dir="ltr">09221580764</p>
                       </div>
                     </div>

@@ -34,7 +34,7 @@ const html = `<!doctype html>
         <a href="/shop">فروشگاه</a>
         <a class="alt" href="/blog">وبلاگ</a>
       </nav>
-      <div class="phone">تلفن سفارشات: ۰۹۳۵۴۲۹۹۷۸۵</div>
+      <div class="phone">تلفن سفارشات: ۰۹۹۳۴۵۱۱۳۲۱</div>
     </main>
   </body>
 </html>

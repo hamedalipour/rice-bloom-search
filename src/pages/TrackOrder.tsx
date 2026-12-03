@@ -28,7 +28,7 @@ import {
   Truck,
 } from "lucide-react";
 
-const ORDER_PHONE = "09354299785";
+const ORDER_PHONE = "09934511321";
 
 const STEPS = [
   { label: "ثبت سفارش", icon: Package },

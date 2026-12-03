@@ -25,7 +25,7 @@ import {
   shippingOptions,
 } from "@/lib/shipping";
 
-const ORDER_PHONE = "09354299785";
+const ORDER_PHONE = "09934511321";
 
 const EMPTY_INFO = {
   name: "",

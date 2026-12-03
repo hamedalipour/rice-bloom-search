@@ -14,7 +14,7 @@ import { useState } from "react";
 import { useCart } from "@/contexts/CartContext";
 import { useAuth } from "@/contexts/AuthContext";
 
-const ORDER_PHONE = "09354299785";
+const ORDER_PHONE = "09934511321";
 const priceFmt = (n: number) => Number(n || 0).toLocaleString("fa-IR");
 
 const Navbar = () => {
