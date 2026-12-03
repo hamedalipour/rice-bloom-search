@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Phone, ShoppingCart, Trash2, MapPin, CreditCard, Loader2, ShieldCheck, Minus, Plus, Copy } from "lucide-react";
 import { requestPayment, zarinpalStartUrl, priceFmt } from "@/lib/zarinpal";
 import { trackOrder, LAST_ORDER_CODE_KEY } from "@/lib/orders";
+import { PROVINCES } from "@/lib/provinces";
 import {
   DEFAULT_SHIPPING_METHOD,
   type ShippingMethodId,
@@ -23,40 +24,6 @@ import {
 } from "@/lib/shipping";
 
 const ORDER_PHONE = "09354299785";
-
-const PROVINCES = [
-  "آذربایجان شرقی",
-  "آذربایجان غربی",
-  "اردبیل",
-  "اصفهان",
-  "البرز",
-  "ایلام",
-  "بوشهر",
-  "تهران",
-  "چهارمحال و بختیاری",
-  "خراسان جنوبی",
-  "خراسان رضوی",
-  "خراسان شمالی",
-  "خوزستان",
-  "زنجان",
-  "سمنان",
-  "سیستان و بلوچستان",
-  "فارس",
-  "قزوین",
-  "قم",
-  "کردستان",
-  "کرمان",
-  "کرمانشاه",
-  "کهگیلویه و بویراحمد",
-  "گلستان",
-  "گیلان",
-  "لرستان",
-  "مازندران",
-  "مرکزی",
-  "هرمزگان",
-  "همدان",
-  "یزد",
-] as const;
 
 const EMPTY_INFO = {
   name: "",
