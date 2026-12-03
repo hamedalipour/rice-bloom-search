@@ -2072,6 +2072,185 @@ app.get('/api/auth/me', requireCustomer, (req, res) => {
   });
 });
 
+// ---- پروفایل مشتری: سفارش‌ها، اتصال سفارش قدیمی و آدرس‌ها ----
+const claimRateLimit = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  max: 10,
+  message: 'تعداد تلاش زیاد بود؛ چند دقیقه بعد دوباره امتحان کنید.',
+});
+
+app.get('/api/me/orders', requireCustomer, (req, res) => {
+  const orders = visibleOrdersFor(req.customer)
+    .filter((o) => ['paid', 'pending'].includes(o.status))
+    .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')))
+    .map((o) => ({ id: o.id, ...publicOrderView(o) }));
+  return res.json({ ok: true, orders });
+});
+
+app.post(
+  '/api/me/orders/claim',
+  requireCustomer,
+  claimRateLimit,
+  trustedOrigin,
+  jsonBodyOnly,
+  async (req, res) => {
+    try {
+      const code = String((req.body || {}).tracking_code || '').replace(/\D/g, '').slice(0, 8);
+      const mobile = normalizeMobile((req.body || {}).mobile);
+      if (!/^\d{8}$/.test(code) || !/^09\d{9}$/.test(mobile)) {
+        return res.status(400).json({ ok: false, error: 'کد پیگیری یا موبایل معتبر نیست.' });
+      }
+
+      const order = readJsonOrders().find((o) => String(o.tracking_code || '') === code);
+      if (!order || normalizeMobile((order.customer || {}).mobile) !== mobile) {
+        return res.status(404).json({ ok: false, error: 'سفارشی با این کد و موبایل پیدا نشد.' });
+      }
+      if (!['paid', 'pending'].includes(order.status)) {
+        return res.status(400).json({ ok: false, error: 'این سفارش قابل اتصال نیست.' });
+      }
+      const orderEmail = normalizeEmail((order.customer || {}).email);
+      if (orderEmail && orderEmail !== req.customer.email) {
+        return res.status(404).json({ ok: false, error: 'سفارشی با این کد و موبایل پیدا نشد.' });
+      }
+
+      const result = await updateJsonFile(USERS_FILE, [], (users) => {
+        const user = users.find((u) => u.id === req.customer.id);
+        if (!user) return { error: 'کاربر پیدا نشد.' };
+        user.claimed_orders = Array.isArray(user.claimed_orders) ? user.claimed_orders : [];
+        if (user.claimed_orders.some((c) => c.order_id === order.id)) return { already: true };
+        const taken = users.some(
+          (u) =>
+            u.id !== user.id &&
+            (u.claimed_orders || []).some((c) => c.order_id === order.id),
+        );
+        if (taken) return { error: 'این سفارش قبلاً به حساب دیگری وصل شده است.' };
+        user.claimed_orders.push({
+          tracking_code: code,
+          order_id: order.id,
+          claimed_at: new Date().toISOString(),
+        });
+        return { already: false };
+      });
+
+      if (result.error) return res.status(409).json({ ok: false, error: result.error });
+      return res.json({
+        ok: true,
+        already: result.already,
+        order: { id: order.id, ...publicOrderView(order) },
+      });
+    } catch (e) {
+      return res.status(500).json({ ok: false, error: 'خطا در اتصال سفارش.' });
+    }
+  },
+);
+
+app.get('/api/me/addresses', requireCustomer, (req, res) => {
+  const user = readJsonFile(USERS_FILE, []).find((u) => u.id === req.customer.id) || req.customer;
+  return res.json({
+    ok: true,
+    addresses: (user.addresses || []).map(publicAddress),
+    default_address_id: user.default_address_id || null,
+  });
+});
+
+app.post('/api/me/addresses', requireCustomer, trustedOrigin, jsonBodyOnly, async (req, res) => {
+  const { value, fields } = validateAddressInput(req.body || {});
+  if (Object.keys(fields).length) {
+    return res.status(400).json({ ok: false, error: 'اطلاعات آدرس کامل نیست.', fields });
+  }
+
+  const result = await updateJsonFile(USERS_FILE, [], (users) => {
+    const user = users.find((u) => u.id === req.customer.id);
+    if (!user) return { error: 'کاربر پیدا نشد.' };
+    user.addresses = Array.isArray(user.addresses) ? user.addresses : [];
+    if (user.addresses.some((a) => sameAddress(a, value))) {
+      return {
+        addresses: user.addresses.map(publicAddress),
+        default_address_id: user.default_address_id || null,
+      };
+    }
+    if (user.addresses.length >= 5) {
+      return { error: 'حداکثر ۵ آدرس ذخیره می‌شود؛ یکی را حذف کنید.' };
+    }
+    const created = { id: crypto.randomUUID(), ...value, created_at: new Date().toISOString() };
+    user.addresses.push(created);
+    if (!user.default_address_id) user.default_address_id = created.id;
+    return {
+      addresses: user.addresses.map(publicAddress),
+      default_address_id: user.default_address_id,
+    };
+  });
+
+  if (result.error) return res.status(400).json({ ok: false, error: result.error });
+  return res.json({ ok: true, ...result });
+});
+
+app.put('/api/me/addresses/:id', requireCustomer, trustedOrigin, jsonBodyOnly, async (req, res) => {
+  const { value, fields } = validateAddressInput(req.body || {});
+  if (Object.keys(fields).length) {
+    return res.status(400).json({ ok: false, error: 'اطلاعات آدرس کامل نیست.', fields });
+  }
+
+  const result = await updateJsonFile(USERS_FILE, [], (users) => {
+    const user = users.find((u) => u.id === req.customer.id);
+    const target = user && (user.addresses || []).find((a) => a.id === req.params.id);
+    if (!target) return null;
+    Object.assign(target, value);
+    return {
+      addresses: user.addresses.map(publicAddress),
+      default_address_id: user.default_address_id || null,
+    };
+  });
+
+  if (!result) return res.status(404).json({ ok: false, error: 'آدرس پیدا نشد.' });
+  return res.json({ ok: true, ...result });
+});
+
+app.delete('/api/me/addresses/:id', requireCustomer, trustedOrigin, async (req, res) => {
+  const result = await updateJsonFile(USERS_FILE, [], (users) => {
+    const user = users.find((u) => u.id === req.customer.id);
+    if (!user) return null;
+    const index = (user.addresses || []).findIndex((a) => a.id === req.params.id);
+    if (index < 0) return null;
+    user.addresses.splice(index, 1);
+    if (user.default_address_id === req.params.id) {
+      const newest = [...user.addresses].sort((a, b) =>
+        String(b.created_at || '').localeCompare(String(a.created_at || '')),
+      )[0];
+      user.default_address_id = newest ? newest.id : null;
+    }
+    return {
+      addresses: user.addresses.map(publicAddress),
+      default_address_id: user.default_address_id || null,
+    };
+  });
+
+  if (!result) return res.status(404).json({ ok: false, error: 'آدرس پیدا نشد.' });
+  return res.json({ ok: true, ...result });
+});
+
+app.post(
+  '/api/me/addresses/:id/default',
+  requireCustomer,
+  trustedOrigin,
+  jsonBodyOnly,
+  async (req, res) => {
+    const result = await updateJsonFile(USERS_FILE, [], (users) => {
+      const user = users.find((u) => u.id === req.customer.id);
+      const target = user && (user.addresses || []).find((a) => a.id === req.params.id);
+      if (!target) return null;
+      user.default_address_id = target.id;
+      return {
+        addresses: user.addresses.map(publicAddress),
+        default_address_id: user.default_address_id,
+      };
+    });
+
+    if (!result) return res.status(404).json({ ok: false, error: 'آدرس پیدا نشد.' });
+    return res.json({ ok: true, ...result });
+  },
+);
+
 // ---- وضعیت کانال‌های اطلاع‌رسانی ----
 app.get('/api/notify/status', (_req, res) => {
   res.json({ ok: true, channels: notifyChannels() });
@@ -2238,6 +2417,51 @@ function publicOrderView(order) {
     delivered_at: order.delivered_at || null,
     ref_id: order.ref_id || null,
   };
+}
+
+function publicAddress(address) {
+  return {
+    id: address.id,
+    label: address.label || '',
+    name: address.name || '',
+    mobile: address.mobile || '',
+    province: address.province || '',
+    city: address.city || '',
+    address: address.address || '',
+    postal_code: address.postal_code || '',
+    created_at: address.created_at || null,
+  };
+}
+
+function validateAddressInput(body) {
+  const value = {
+    label: cleanText(body.label, 30) || 'خانه',
+    name: cleanText(body.name, 100),
+    mobile: normalizeMobile(body.mobile),
+    province: cleanText(body.province, 60),
+    city: cleanText(body.city, 60),
+    address: cleanText(body.address, 500),
+    postal_code: normalizePostalCode(body.postal_code),
+  };
+  const fields = {};
+  if (value.name.length < 3) fields.name = 'نام گیرنده را کامل وارد کنید.';
+  if (!/^09\d{9}$/.test(value.mobile)) fields.mobile = 'شماره موبایل باید ۱۱ رقم و با ۰۹ شروع شود.';
+  if (!value.province) fields.province = 'استان را انتخاب کنید.';
+  if (value.city.length < 2) fields.city = 'نام شهر را وارد کنید.';
+  if (value.address.length < 10) fields.address = 'آدرس کامل (خیابان، کوچه، پلاک، واحد) را وارد کنید.';
+  if (!/^\d{10}$/.test(value.postal_code)) fields.postal_code = 'کد پستی باید ۱۰ رقم باشد.';
+  return { value, fields };
+}
+
+function sameAddress(a, b) {
+  return (
+    a.name === b.name &&
+    a.mobile === b.mobile &&
+    a.province === b.province &&
+    a.city === b.city &&
+    a.address === b.address &&
+    a.postal_code === b.postal_code
+  );
 }
 
 // ---------- شروع ----------
