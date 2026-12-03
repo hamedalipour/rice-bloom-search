@@ -161,7 +161,9 @@ const SMTP_PASS = process.env.SMTP_PASS || '';
 const SMTP_HELO = (process.env.SMTP_HELO || 'atre-shalizar.ir').trim();
 // برای رلهٔ محلی cPanel که گواهی معتبر دامنه ندارد؛ فقط با هاست لوکال استفاده شود.
 const SMTP_SERVERNAME = (process.env.SMTP_SERVERNAME || '').trim();
-const SMTP_TLS_INSECURE = String(process.env.SMTP_TLS_INSECURE || '').toLowerCase() === 'true';
+const SMTP_TLS_INSECURE =
+  String(process.env.SMTP_TLS_INSECURE || '').toLowerCase() === 'true' &&
+  ['127.0.0.1', 'localhost', '::1'].includes(SMTP_HOST);
 const MAIL_FROM = (process.env.MAIL_FROM || SMTP_USER || '').trim();
 const MAIL_PROVIDER = (process.env.MAIL_PROVIDER || '').trim().toLowerCase();
 const MAIL_CONSOLE_ALLOWED =
