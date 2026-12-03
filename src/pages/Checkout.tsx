@@ -128,21 +128,30 @@ const Checkout = () => {
   }, [info.province, info.city, shippingMethod]);
 
   // پیش‌نویس اطلاعات تا با رفرش/بازگشت از درگاه پاک نشود.
+  // فقط وقتی حداقل یک فیلد پر شده نوشته می‌شود تا پیش‌نویس خالی جلوی پر شدن
+  // خودکار فرم از آدرس ذخیره‌شده را در مراجعهٔ بعدی نگیرد.
   useEffect(() => {
     try {
-      localStorage.setItem(CHECKOUT_DRAFT_KEY, JSON.stringify(info));
+      const meaningful = Object.values(info).some((v) => String(v || "").trim() !== "");
+      if (meaningful) localStorage.setItem(CHECKOUT_DRAFT_KEY, JSON.stringify(info));
+      else localStorage.removeItem(CHECKOUT_DRAFT_KEY);
     } catch {
       /* نادیده بگیر */
     }
   }, [info]);
 
   // اگر کاربر وارد شده و پیش‌نویسی ندارد، فرم با آدرس پیش‌فرض او پر شود.
+  // اگر کاربر پیش از رسیدن پاسخ احراز هویت شروع به تایپ کرده باشد، بازنویسی نمی‌شود.
   useEffect(() => {
     if (prefilledRef.current || !user) return;
     prefilledRef.current = true;
     if (hadDraft) return;
     const def = user.addresses.find((a) => a.id === user.default_address_id) || null;
-    if (def) setInfo({ ...EMPTY_INFO, ...addressToCheckoutInfo(def, user.email) });
+    if (!def) return;
+    setInfo((prev) => {
+      const touched = Object.values(prev).some((v) => String(v || "").trim() !== "");
+      return touched ? prev : { ...EMPTY_INFO, ...addressToCheckoutInfo(def, user.email) };
+    });
   }, [user, hadDraft]);
 
   // ایمیل سفارش برای کاربر واردشده همیشه ایمیل حساب است.
@@ -769,6 +778,11 @@ const Checkout = () => {
                     </CardTitle>
                   </CardHeader>
                   <CardContent className="space-y-4">
+                    {addressNotice ? (
+                      <p className="rounded-md border border-amber-200 bg-amber-50 p-3 text-xs leading-6 text-amber-800">
+                        {addressNotice}
+                      </p>
+                    ) : null}
                     <div className="rounded-lg border bg-white p-3 text-sm space-y-1.5">
                       <div className="flex justify-between gap-3">
                         <span className="text-muted-foreground">گیرنده:</span>

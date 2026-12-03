@@ -466,7 +466,9 @@ AUTH_COOKIE_DOMAIN=.atre-shalizar.ir
 ### ۹.۴) داده‌ها و امنیت
 
 - `users.json`، `sessions.json` و `otp.json` در `panel/data/` ذخیره می‌شوند و هرگز از وب قابل دسترسی نیستند.
+- راز امضای کدهای یکبارمصرف به‌صورت خودکار در `panel/data/auth-secret` ساخته می‌شود؛ می‌توانید با `AUTH_SECRET` مقدار پایدار خودتان را بدهید. این فایل را همراه داده‌ها بک‌آپ بگیرید.
 - کوکی نشست `atre_session` از نوع HttpOnly با `SameSite=Lax` و روی دامنهٔ `.atre-shalizar.ir` تنظیم می‌شود.
+- محدودیت نرخ بر اساس IP واقعی است و فقط پشت Passenger/Apache به `X-Forwarded-For` اعتماد می‌کند؛ اپ Node را مستقیم روی اینترنت باز نکنید.
 - استقرار شامل دو بخش است: `panel/server.cjs` با Fileman آپلود و اپ Restart شود؛ فرانت‌اند با همان GitHub Actions FTP منتشر می‌شود.
 
 

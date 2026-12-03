@@ -37,6 +37,13 @@ export type ApiResult<T> =
   | { ok: true; data: T }
   | { ok: false; status: number; message: string; fields?: Record<string, string> };
 
+// وقتی نشست منقضی می‌شود، AuthContext با این قلاب کاربر را null می‌کند تا
+// صفحات محافظت‌شده به /login هدایت شوند (به‌جای نمایش خطای خشک).
+let unauthorizedHandler: (() => void) | null = null;
+export function setUnauthorizedHandler(fn: (() => void) | null) {
+  unauthorizedHandler = fn;
+}
+
 async function api<T>(path: string, options: RequestInit = {}): Promise<ApiResult<T>> {
   try {
     const res = await fetch(`${API_BASE}${path}`, {
@@ -49,6 +56,9 @@ async function api<T>(path: string, options: RequestInit = {}): Promise<ApiResul
       },
     });
     const json = await res.json().catch(() => ({}));
+    if (res.status === 401 && path.startsWith("/api/me/") && unauthorizedHandler) {
+      unauthorizedHandler();
+    }
     if (!res.ok || json.ok === false) {
       return {
         ok: false,

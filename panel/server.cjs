@@ -66,6 +66,10 @@ const IS_MANAGED =
 const IS_PRODUCTION =
   process.env.NODE_ENV === 'production' ||
   process.env.PASSENGER_APP_ENV === 'production';
+// پشت Passenger/Apache هستیم؟ فقط در این حالت هدر X-Forwarded-For قابل اعتماد است.
+const BEHIND_PASSENGER =
+  Boolean(process.env.PASSENGER_APP_ENV) ||
+  Boolean(process.env.PASSENGER_BASE_URI);
 const PORT = Number(PORT_ENV) || 3001;
 const HOST = process.env.HOST || '127.0.0.1';
 
@@ -122,10 +126,21 @@ const COOKIE_SECURE =
   IS_PRODUCTION ||
   Boolean(process.env.PASSENGER_APP_ENV) ||
   Boolean(process.env.PASSENGER_BASE_URI);
-const AUTH_SECRET = (
-  process.env.AUTH_SECRET ||
-  `${ADMIN_PASS}|${ZARINPAL_MERCHANT_ID}|atre-auth`
-).trim();
+const AUTH_SECRET = (() => {
+  const fromEnv = String(process.env.AUTH_SECRET || '').trim();
+  if (fromEnv) return fromEnv;
+  // راز پایدار و تصادفی برای هش کدهای یکبارمصرف؛ اگر نباشد یک‌بار ساخته و ذخیره می‌شود.
+  const secretFile = path.join(DATA_DIR, 'auth-secret');
+  try {
+    const saved = fs.readFileSync(secretFile, 'utf8').trim();
+    if (saved) return saved;
+  } catch {}
+  const generated = crypto.randomBytes(32).toString('hex');
+  try {
+    fs.writeFileSync(secretFile, generated + '\n', { mode: 0o600 });
+  } catch {}
+  return generated;
+})();
 
 const SMTP_HOST = (process.env.SMTP_HOST || '').trim();
 const SMTP_PORT = Number(process.env.SMTP_PORT) || 465;
@@ -347,7 +362,8 @@ async function notifyPaidOrder(order) {
 
 const app = express();
 app.disable('x-powered-by');
-app.set('trust proxy', 1);
+// فقط وقتی Passenger/Apache جلوی اپ است به X-Forwarded-For اعتماد می‌کنیم.
+app.set('trust proxy', BEHIND_PASSENGER ? 1 : false);
 
 // مسیرهای عمومی: سلامت سرویس و درگاه پرداخت. بقیهٔ پنل رمز می‌خواهد.
 function isPublicApi(req) {
@@ -361,17 +377,16 @@ function isPublicApi(req) {
 }
 
 function clientIp(req) {
-  const xff = String(req.get('x-forwarded-for') || '')
-    .split(',')[0]
-    .trim();
-  return xff || req.socket.remoteAddress || '';
+  // req.ip با trust proxy=1 آخرین hop معتبر (IP واقعی اضافه‌شده توسط Apache) را می‌دهد؛
+  // مقدار اول X-Forwarded-For قابل جعل است و استفاده نمی‌شود.
+  return String(req.ip || req.socket.remoteAddress || '').replace(/^::ffff:/, '');
 }
 
 // محدودیت ساده و درون‌حافظه‌ای برای جلوگیری از ساخت انبوه سفارش/درخواست پرداخت
 const rateBuckets = new Map();
-function rateLimit({ windowMs, max, message }) {
+function rateLimit({ name, windowMs, max, message }) {
   return (req, res, next) => {
-    const key = clientIp(req);
+    const key = `${name || 'default'}:${clientIp(req)}`;
     const now = Date.now();
     const bucket = rateBuckets.get(key);
 
@@ -401,6 +416,7 @@ function rateLimit({ windowMs, max, message }) {
 }
 
 const paymentRateLimit = rateLimit({
+  name: 'payment',
   windowMs: 10 * 60 * 1000,
   max: 30,
 });
@@ -408,6 +424,7 @@ const paymentRateLimit = rateLimit({
 // جستجوی سفارش با کد پیگیری + موبایل؛ سقف بالاتر چون کاربر ممکن است
 // کد را اشتباه وارد کند، اما همچنان جلوی حدس‌زدن انبوه را می‌گیرد.
 const trackRateLimit = rateLimit({
+  name: 'track',
   windowMs: 10 * 60 * 1000,
   max: 60,
   message: 'تعداد جستجو زیاد بود؛ چند دقیقه بعد دوباره تلاش کنید.',
@@ -435,6 +452,15 @@ function maskEmail(email) {
   return `${value.slice(0, 1)}***${value.slice(at)}`;
 }
 
+/** روز تقویمی به وقت تهران (برای سقف روزانهٔ ارسال کد). */
+function tehranDay(ms) {
+  try {
+    return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tehran' }).format(new Date(ms));
+  } catch {
+    return new Date(ms).toISOString().slice(0, 10);
+  }
+}
+
 function sha256Hex(value) {
   return crypto.createHash('sha256').update(String(value)).digest('hex');
 }
@@ -443,12 +469,27 @@ function hashOtp(email, code) {
   return sha256Hex(`${AUTH_SECRET}:${email}:${code}`);
 }
 
+const corruptBackedUp = new Set();
 function readJsonFile(file, fallback) {
+  let raw;
   try {
-    const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
+    raw = fs.readFileSync(file, 'utf8');
+  } catch (e) {
+    if (e && e.code === 'ENOENT') return fallback;
+    throw e;
+  }
+  try {
+    const parsed = JSON.parse(raw);
     return parsed == null ? fallback : parsed;
   } catch {
-    return fallback;
+    // فایل خراب را هرگز با مقدار پیش‌فرض بازنویسی نکن؛ یک نسخهٔ پشتیبان بگیر و خطا بده.
+    if (!corruptBackedUp.has(file)) {
+      corruptBackedUp.add(file);
+      try {
+        fs.copyFileSync(file, `${file}.corrupt-${Date.now()}.bak`);
+      } catch {}
+    }
+    throw new Error(`فایل داده خراب است: ${path.basename(file)}`);
   }
 }
 
@@ -487,7 +528,8 @@ async function updateJsonFile(file, fallback, mutator) {
   return withFileLock(file, async () => {
     const data = readJsonFile(file, fallback);
     const result = await mutator(data);
-    writeJsonFile(file, data);
+    // اگر mutator خطای منطقی برگرداند (مثل سقف آدرس)، تغییری روی دیسک ننویس.
+    if (!(result && result.error)) writeJsonFile(file, data);
     return result;
   });
 }
@@ -1217,14 +1259,17 @@ function zarinpalStartUrl(authority) {
 }
 
 // ---- صف نوشتن سفارش‌ها: جلوگیری از گم‌شدن سفارش در درخواست‌های هم‌زمان ----
+// علاوه بر صف درون‌پروسه، قفل فایلی هم گرفته می‌شود تا چند worker Passenger
+// هم‌زمان فایل را بازنویسی نکنند و سفارش از دست نرود.
 let ordersQueue = Promise.resolve();
 function updateOrders(mutator) {
-  const run = async () => {
-    const orders = readJsonOrders();
-    const result = await mutator(orders);
-    writeJsonOrders(orders);
-    return result;
-  };
+  const run = async () =>
+    withFileLock(ORDERS_FILE, async () => {
+      const orders = readJsonOrders();
+      const result = await mutator(orders);
+      if (!(result && result.error)) writeJsonOrders(orders);
+      return result;
+    });
   const next = ordersQueue.then(run, run);
   ordersQueue = next.catch(() => {});
   return next;
@@ -1915,7 +1960,8 @@ function jsonBodyOnly(req, res, next) {
   return next();
 }
 
-const authIpLimit = rateLimit({ windowMs: 10 * 60 * 1000, max: 15 });
+const authIpLimit = rateLimit({ name: 'auth-send', windowMs: 10 * 60 * 1000, max: 15 });
+const authVerifyLimit = rateLimit({ name: 'auth-verify', windowMs: 10 * 60 * 1000, max: 40 });
 
 app.get('/api/auth/status', (_req, res) => {
   res.json({
@@ -1937,36 +1983,46 @@ app.post('/api/auth/request-otp', authIpLimit, trustedOrigin, jsonBodyOnly, asyn
     }
 
     const now = Date.now();
-    const today = new Date(now).toISOString().slice(0, 10);
-    const existing = readJsonFile(OTP_FILE, {})[email];
-    if (existing && existing.sent_at && now - Date.parse(existing.sent_at) < OTP_RESEND_MS) {
-      return res.status(429).json({ ok: false, error: 'کد قبلی همین الان ارسال شده؛ کمی بعد دوباره تلاش کنید.' });
-    }
-    if (existing && existing.day === today && Number(existing.day_count || 0) >= OTP_MAX_PER_DAY) {
-      return res.status(429).json({ ok: false, error: 'تعداد درخواست کد امروز زیاد بود؛ فردا دوباره تلاش کنید.' });
-    }
-
+    const today = tehranDay(now);
     const code = String(crypto.randomInt(100000, 1000000));
-    const record = {
-      code_hash: hashOtp(email, code),
-      expires_at: new Date(now + OTP_TTL_MS).toISOString(),
-      attempts: 0,
-      sent_at: new Date(now).toISOString(),
-      day: today,
-      day_count: (existing && existing.day === today ? Number(existing.day_count || 0) : 0) + 1,
-    };
 
-    await updateJsonFile(OTP_FILE, {}, (store) => {
+    // بررسی سقف‌ها و ثبت رکورد داخل قفل انجام می‌شود تا چند پروسه هم‌زمان از حد عبور نکنند.
+    const reserved = await updateJsonFile(OTP_FILE, {}, (store) => {
       for (const [key, value] of Object.entries(store)) {
         if (!value || Date.parse(value.expires_at) <= now) delete store[key];
       }
-      store[email] = record;
+      const existing = store[email];
+      if (existing && existing.sent_at && now - Date.parse(existing.sent_at) < OTP_RESEND_MS) {
+        return { error: 'resend' };
+      }
+      if (existing && existing.day === today && Number(existing.day_count || 0) >= OTP_MAX_PER_DAY) {
+        return { error: 'daily' };
+      }
+      store[email] = {
+        code_hash: hashOtp(email, code),
+        expires_at: new Date(now + OTP_TTL_MS).toISOString(),
+        attempts: 0,
+        sent_at: new Date(now).toISOString(),
+        day: today,
+        day_count: (existing && existing.day === today ? Number(existing.day_count || 0) : 0) + 1,
+      };
+      return { ok: true };
     });
+
+    if (reserved.error === 'resend') {
+      return res.status(429).json({ ok: false, error: 'کد قبلی همین الان ارسال شده؛ کمی بعد دوباره تلاش کنید.' });
+    }
+    if (reserved.error === 'daily') {
+      return res.status(429).json({ ok: false, error: 'تعداد درخواست کد امروز زیاد بود؛ فردا دوباره تلاش کنید.' });
+    }
 
     try {
       await sendOtpEmail(email, code);
     } catch (e) {
-      await updateJsonFile(OTP_FILE, {}, (store) => { delete store[email]; });
+      const hash = hashOtp(email, code);
+      await updateJsonFile(OTP_FILE, {}, (store) => {
+        if (store[email] && store[email].code_hash === hash) delete store[email];
+      });
       return res.status(502).json({ ok: false, error: 'ارسال ایمیل ناموفق بود؛ دوباره تلاش کنید.' });
     }
 
@@ -1980,7 +2036,7 @@ app.post('/api/auth/request-otp', authIpLimit, trustedOrigin, jsonBodyOnly, asyn
   }
 });
 
-app.post('/api/auth/verify-otp', trustedOrigin, jsonBodyOnly, async (req, res) => {
+app.post('/api/auth/verify-otp', authVerifyLimit, trustedOrigin, jsonBodyOnly, async (req, res) => {
   try {
     const email = normalizeEmail((req.body || {}).email);
     const code = String((req.body || {}).code || '').replace(/\D/g, '').slice(0, 6);
@@ -1988,25 +2044,27 @@ app.post('/api/auth/verify-otp', trustedOrigin, jsonBodyOnly, async (req, res) =
       return res.status(400).json({ ok: false, error: 'کد ورود نامعتبر یا منقضی شده است.' });
     }
 
-    const store = readJsonFile(OTP_FILE, {});
-    const record = store[email];
-    if (!record || Date.parse(record.expires_at) <= Date.now()) {
-      return res.status(400).json({ ok: false, error: 'کد ورود نامعتبر یا منقضی شده است.' });
-    }
-    if (Number(record.attempts || 0) >= OTP_MAX_ATTEMPTS) {
-      await updateJsonFile(OTP_FILE, {}, (s) => { delete s[email]; });
-      return res.status(429).json({ ok: false, error: 'تعداد تلاش زیاد بود؛ کد تازه بگیرید.' });
-    }
-
-    await updateJsonFile(OTP_FILE, {}, (s) => {
-      if (s[email]) s[email].attempts = Number(s[email].attempts || 0) + 1;
+    const now = Date.now();
+    // خواندن، شمردن تلاش و حذف رکورد در یک قفل انجام می‌شود تا حدس هم‌زمان از سقف عبور نکند.
+    const check = await updateJsonFile(OTP_FILE, {}, (store) => {
+      const record = store[email];
+      if (!record || Date.parse(record.expires_at) <= now) return { status: 400 };
+      if (Number(record.attempts || 0) >= OTP_MAX_ATTEMPTS) {
+        delete store[email];
+        return { status: 429 };
+      }
+      record.attempts = Number(record.attempts || 0) + 1;
+      if (!safeEqual(record.code_hash, hashOtp(email, code))) return { status: 400 };
+      delete store[email];
+      return { ok: true };
     });
 
-    if (!safeEqual(record.code_hash, hashOtp(email, code))) {
+    if (check.status === 429) {
+      return res.status(429).json({ ok: false, error: 'تعداد تلاش زیاد بود؛ کد تازه بگیرید.' });
+    }
+    if (!check.ok) {
       return res.status(400).json({ ok: false, error: 'کد ورود نامعتبر یا منقضی شده است.' });
     }
-
-    await updateJsonFile(OTP_FILE, {}, (s) => { delete s[email]; });
 
     const nowIso = new Date().toISOString();
     const user = await updateJsonFile(USERS_FILE, [], (users) => {
@@ -2043,6 +2101,7 @@ app.post('/api/auth/verify-otp', trustedOrigin, jsonBodyOnly, async (req, res) =
 });
 
 app.post('/api/auth/logout', trustedOrigin, async (req, res) => {
+  let failed = false;
   try {
     const token = parseCookies(req)[AUTH_COOKIE_NAME];
     if (token) {
@@ -2052,11 +2111,13 @@ app.post('/api/auth/logout', trustedOrigin, async (req, res) => {
         if (index >= 0) sessions.splice(index, 1);
       });
     }
-    clearSessionCookie(res);
-    return res.json({ ok: true });
   } catch (e) {
-    return res.status(500).json({ ok: false, error: 'خطا در خروج.' });
+    failed = true;
   }
+  // حتی اگر ذخیره‌سازی خطا داد، کوکی مرورگر پاک شود تا کاربر گیر نکند.
+  clearSessionCookie(res);
+  if (failed) return res.status(500).json({ ok: false, error: 'خطا در خروج.' });
+  return res.json({ ok: true });
 });
 
 app.get('/api/auth/me', requireCustomer, (req, res) => {
@@ -2080,6 +2141,7 @@ app.get('/api/auth/me', requireCustomer, (req, res) => {
 
 // ---- پروفایل مشتری: سفارش‌ها، اتصال سفارش قدیمی و آدرس‌ها ----
 const claimRateLimit = rateLimit({
+  name: 'claim',
   windowMs: 10 * 60 * 1000,
   max: 10,
   message: 'تعداد تلاش زیاد بود؛ چند دقیقه بعد دوباره امتحان کنید.',
@@ -2201,6 +2263,9 @@ app.put('/api/me/addresses/:id', requireCustomer, trustedOrigin, jsonBodyOnly, a
     const user = users.find((u) => u.id === req.customer.id);
     const target = user && (user.addresses || []).find((a) => a.id === req.params.id);
     if (!target) return null;
+    if (user.addresses.some((a) => a.id !== target.id && sameAddress(a, value))) {
+      return { error: 'این آدرس قبلاً در حساب شما ذخیره شده است.' };
+    }
     Object.assign(target, value);
     return {
       addresses: user.addresses.map(publicAddress),
@@ -2208,6 +2273,7 @@ app.put('/api/me/addresses/:id', requireCustomer, trustedOrigin, jsonBodyOnly, a
     };
   });
 
+  if (result && result.error) return res.status(400).json({ ok: false, error: result.error });
   if (!result) return res.status(404).json({ ok: false, error: 'آدرس پیدا نشد.' });
   return res.json({ ok: true, ...result });
 });
@@ -2301,12 +2367,8 @@ app.post('/api/notify/test', async (_req, res) => {
 });
 
 function readJsonOrders() {
-  try {
-    const parsed = JSON.parse(fs.readFileSync(ORDERS_FILE, 'utf8'));
-    return Array.isArray(parsed) ? parsed : [];
-  } catch (e) {
-    return [];
-  }
+  const parsed = readJsonFile(ORDERS_FILE, []);
+  return Array.isArray(parsed) ? parsed : [];
 }
 
 function writeJsonOrders(data) {
@@ -2334,27 +2396,29 @@ function generateTrackingCode(orders) {
 }
 
 /** سفارش‌های قدیمی که کد پیگیری ندارند، یک‌بار در شروع سرور کد می‌گیرند. */
-function ensureTrackingCodes() {
-  const orders = readJsonOrders();
-  if (!orders.length) return;
-  const used = new Set(
-    orders.map((o) => String(o.tracking_code || '')).filter(Boolean),
-  );
-  let changed = 0;
-  for (const order of orders) {
-    if (order.tracking_code) continue;
-    let code = '';
-    do {
-      code = String(crypto.randomInt(10000000, 100000000));
-    } while (used.has(code));
-    used.add(code);
-    order.tracking_code = code;
-    changed += 1;
-  }
-  if (changed) {
-    writeJsonOrders(orders);
-    console.log(`  ▸ کد پیگیری برای ${changed} سفارش قدیمی ساخته شد`);
-  }
+async function ensureTrackingCodes() {
+  await withFileLock(ORDERS_FILE, async () => {
+    const orders = readJsonOrders();
+    if (!orders.length) return;
+    const used = new Set(
+      orders.map((o) => String(o.tracking_code || '')).filter(Boolean),
+    );
+    let changed = 0;
+    for (const order of orders) {
+      if (order.tracking_code) continue;
+      let code = '';
+      do {
+        code = String(crypto.randomInt(10000000, 100000000));
+      } while (used.has(code));
+      used.add(code);
+      order.tracking_code = code;
+      changed += 1;
+    }
+    if (changed) {
+      writeJsonOrders(orders);
+      console.log(`  ▸ کد پیگیری برای ${changed} سفارش قدیمی ساخته شد`);
+    }
+  });
 }
 
 /** وضعیت قابل‌نمایش برای مشتری (ترکیب پرداخت + وضعیت ارسال) */
@@ -2496,11 +2560,9 @@ function onListening() {
 
 // روی هاست مدیریت‌شده، پلتفرم خودش پورت/سوکت را تعیین می‌کند و باید همهٔ
 // اینترفیس‌ها bind شود؛ اجرای دستی فقط روی لوکال‌هاست.
-try {
-  ensureTrackingCodes();
-} catch (e) {
+ensureTrackingCodes().catch((e) => {
   console.error('ساخت کد پیگیری سفارش‌های قدیمی ناموفق بود:', e.message);
-}
+});
 
 const server = HAS_PORT_ENV
   ? app.listen(PORT, onListening)

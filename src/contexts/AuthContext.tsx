@@ -6,7 +6,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { getMe, logout, type AuthUser } from "@/lib/auth";
+import { getMe, logout, setUnauthorizedHandler, type AuthUser } from "@/lib/auth";
 
 interface AuthContextValue {
   user: AuthUser | null;
@@ -36,6 +36,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => {
       alive = false;
     };
+  }, []);
+
+  useEffect(() => {
+    setUnauthorizedHandler(() => setUser(null));
+    return () => setUnauthorizedHandler(null);
   }, []);
 
   const signOut = useCallback(async () => {
