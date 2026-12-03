@@ -8,8 +8,9 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Phone, ShoppingCart, Trash2, MapPin, CreditCard, Loader2, ShieldCheck, Minus, Plus } from "lucide-react";
+import { Phone, ShoppingCart, Trash2, MapPin, CreditCard, Loader2, ShieldCheck, Minus, Plus, Copy } from "lucide-react";
 import { requestPayment, zarinpalStartUrl, priceFmt } from "@/lib/zarinpal";
+import { trackOrder, LAST_ORDER_CODE_KEY } from "@/lib/orders";
 import {
   DEFAULT_SHIPPING_METHOD,
   type ShippingMethodId,
@@ -104,6 +105,8 @@ const Checkout = () => {
 
   const authority = searchParams.get("authority");
   const payment = searchParams.get("payment");
+  const codeParam = searchParams.get("code") || "";
+  const refParam = searchParams.get("ref") || "";
   const returning = Boolean(authority);
   const clearedRef = useRef(false);
 
@@ -120,6 +123,11 @@ const Checkout = () => {
   const [step, setStep] = useState<1 | 2>(1);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [paying, setPaying] = useState(false);
+  const [tracked, setTracked] = useState<{ code: string; ref: string }>(() => ({
+    code: codeParam,
+    ref: refParam,
+  }));
+  const [copiedCode, setCopiedCode] = useState(false);
   const [shippingMethod, setShippingMethod] =
     useState<ShippingMethodId>(DEFAULT_SHIPPING_METHOD);
 
@@ -161,6 +169,53 @@ const Checkout = () => {
       localStorage.removeItem(CHECKOUT_DRAFT_KEY);
     }
   }, [payment, clearCart]);
+
+  // کد پیگیری را از آدرس بگیرد یا از سرور (با authority) واکشی کند؛
+  // همین کد بعد از پرداخت به مشتری نشان داده و در مرورگر ذخیره می‌شود.
+  useEffect(() => {
+    if (payment !== "success") return;
+    if (codeParam) {
+      setTracked((prev) => ({ ...prev, code: codeParam }));
+      try {
+        localStorage.setItem(LAST_ORDER_CODE_KEY, codeParam);
+      } catch {
+        /* نادیده بگیر */
+      }
+    }
+    if (refParam) {
+      setTracked((prev) => ({ ...prev, ref: refParam }));
+    }
+    if ((codeParam && refParam) || !authority) return;
+
+    let alive = true;
+    trackOrder({ authority }).then((result) => {
+      if (!alive || !result.ok || !result.order) return;
+      const code = result.order.tracking_code || "";
+      const ref = result.order.ref_id || "";
+      setTracked((prev) => ({ code: prev.code || code, ref: prev.ref || ref }));
+      if (code) {
+        try {
+          localStorage.setItem(LAST_ORDER_CODE_KEY, code);
+        } catch {
+          /* نادیده بگیر */
+        }
+      }
+    });
+    return () => {
+      alive = false;
+    };
+  }, [payment, authority, codeParam, refParam]);
+
+  async function copyTrackingCode() {
+    if (!tracked.code) return;
+    try {
+      await navigator.clipboard.writeText(tracked.code);
+      setCopiedCode(true);
+      setTimeout(() => setCopiedCode(false), 2000);
+    } catch {
+      /* نادیده بگیر */
+    }
+  }
 
   useSEO({
     title: "ثبت سفارش | فروشگاه عطر شالیزار",
@@ -204,12 +259,65 @@ const Checkout = () => {
                   <>
                     <CreditCard className="w-12 h-12 mx-auto mb-4 text-green-600" />
                     <h1 className="text-2xl font-bold mb-3">پرداخت با موفقیت انجام شد ✅</h1>
-                    <p className="text-muted-foreground mb-6">
-                      سفارش شما ثبت و تایید شد. به‌زودی با شما تماس می‌گیریم.
+                    <p className="text-muted-foreground mb-4">
+                      سفارش شما ثبت و تایید شد. کد پیگیری را برای مشاهدهٔ وضعیت
+                      سفارش نگه دارید.
                     </p>
-                    <Button asChild className="w-full h-14 text-lg">
-                      <Link to="/shop/">بازگشت به فروشگاه</Link>
-                    </Button>
+
+                    <div className="my-6 rounded-xl border border-green-200 bg-green-50 p-5">
+                      <p className="text-sm text-muted-foreground mb-2">
+                        کد پیگیری سفارش
+                      </p>
+                      <div className="flex items-center justify-center gap-3 flex-wrap">
+                        <span
+                          dir="ltr"
+                          className="font-mono text-3xl md:text-4xl font-bold tracking-[0.2em] text-green-800"
+                        >
+                          {tracked.code || "—"}
+                        </span>
+                        {tracked.code && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={copyTrackingCode}
+                            className="gap-1.5"
+                          >
+                            <Copy className="w-3.5 h-3.5" />
+                            {copiedCode ? "کپی شد" : "کپی"}
+                          </Button>
+                        )}
+                      </div>
+                      {tracked.ref && (
+                        <p className="text-sm mt-3 text-muted-foreground">
+                          کد رهگیری پرداخت:{" "}
+                          <span dir="ltr" className="font-mono text-foreground">
+                            {tracked.ref}
+                          </span>
+                        </p>
+                      )}
+                      <p className="text-xs text-muted-foreground mt-3 leading-6">
+                        برای پیگیری، کد بالا و شماره موبایل خودتان را در صفحهٔ
+                        پیگیری سفارش وارد کنید.
+                      </p>
+                    </div>
+
+                    <div className="flex flex-col sm:flex-row gap-3">
+                      <Button asChild className="flex-1 h-12">
+                        <Link
+                          to={
+                            tracked.code
+                              ? `/track/?code=${encodeURIComponent(tracked.code)}`
+                              : "/track/"
+                          }
+                        >
+                          پیگیری سفارش
+                        </Link>
+                      </Button>
+                      <Button variant="outline" asChild className="flex-1 h-12">
+                        <Link to="/shop/">بازگشت به فروشگاه</Link>
+                      </Button>
+                    </div>
                   </>
                 ) : (
                   <>

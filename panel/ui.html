@@ -59,6 +59,7 @@
   .pill.pending { background: #fef3c7; color: #92400e; }
   .pill.failed { background: #fee2e2; color: #991b1b; }
   .pill.canceled { background: #e5e7eb; color: #374151; }
+  .pill.shipped { background: #dbeafe; color: #1e40af; }
   .status-line { padding: 8px 10px; border-radius: 8px; font-size: 13px; margin-bottom: 10px; }
   .status-line.ok { background: #dcfce7; color: #166534; }
   .status-line.hint { background: #eff6ff; color: #1e40af; }
@@ -577,6 +578,11 @@ const ORDER_STATUS = {
   failed: { label: 'ناموفق', cls: 'failed' },
   canceled: { label: 'لغوشده', cls: 'canceled' },
 };
+const FULFILLMENT = {
+  processing: { label: 'در حال آماده‌سازی', cls: 'pending' },
+  shipped: { label: 'ارسال‌شده', cls: 'shipped' },
+  delivered: { label: 'تحویل‌شده', cls: 'paid' },
+};
 const NOTIFY_LABEL = { telegram: 'تلگرام', bale: 'بله', webhook: 'وب‌هوک' };
 
 function ordersTabActive() {
@@ -655,6 +661,21 @@ async function sendTestNotify() {
   }
 }
 
+async function setFulfillment(id, status) {
+  const label = (FULFILLMENT[status] || {}).label || status;
+  if (!confirm(`وضعیت ارسال این سفارش به «${label}» تغییر کند؟`)) return;
+  try {
+    await API(`/api/orders/${encodeURIComponent(id)}/fulfillment`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status }),
+    });
+    await loadOrders(true);
+  } catch (e) {
+    alert('❌ ' + e.message);
+  }
+}
+
 function renderOrders() {
   const list = $('orders-list');
   if (!list) return;
@@ -671,7 +692,7 @@ function renderOrders() {
   if (q) {
     rows = rows.filter((o) => {
       const c = o.customer || {};
-      return [o.id, o.ref_id, c.name, c.mobile, c.address, c.email, c.province, c.city, c.postal_code]
+      return [o.id, o.tracking_code, o.ref_id, c.name, c.mobile, c.address, c.email, c.province, c.city, c.postal_code]
         .filter(Boolean)
         .join(' ')
         .toLowerCase()
@@ -689,6 +710,11 @@ function renderOrders() {
 function orderCard(o) {
   const c = o.customer || {};
   const st = ORDER_STATUS[o.status] || { label: o.status || '—', cls: '' };
+  const fulfill =
+    o.status === 'paid'
+      ? FULFILLMENT[o.fulfillment_status || 'processing'] ||
+        FULFILLMENT.processing
+      : null;
   const when = o.paid_at || o.created_at;
   const items = (o.items || [])
     .map(
@@ -702,9 +728,11 @@ function orderCard(o) {
     <div class="order-card">
       <div class="order-head">
         <span class="pill ${st.cls}">${esc(st.label)}</span>
+        ${fulfill ? `<span class="pill ${fulfill.cls}">${esc(fulfill.label)}</span>` : ''}
         <b>${fa(o.amount)} تومان</b>
         <span class="muted">${when ? new Date(when).toLocaleString('fa-IR', { timeZone: 'Asia/Tehran' }) : ''}</span>
         <span class="spacer"></span>
+        ${o.tracking_code ? `<span class="muted">کد پیگیری: <b dir="ltr">${esc(o.tracking_code)}</b></span>` : ''}
         ${o.ref_id ? `<span class="muted">کد رهگیری: <span dir="ltr">${esc(o.ref_id)}</span></span>` : ''}
       </div>
       <div class="order-body">
@@ -721,6 +749,11 @@ function orderCard(o) {
               ? ' — هزینه هنگام تحویل با مشتری'
               : ` — ${fa(o.shipping.cost)} تومان`
           }</div>` : ''}
+          ${o.status === 'paid' ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">
+            <button class="btn secondary small" onclick="setFulfillment('${esc(o.id)}','processing')">در حال آماده‌سازی</button>
+            <button class="btn secondary small" onclick="setFulfillment('${esc(o.id)}','shipped')">ارسال شد</button>
+            <button class="btn secondary small" onclick="setFulfillment('${esc(o.id)}','delivered')">تحویل شد</button>
+          </div>` : ''}
         </div>
         <ul class="order-items">${items || '<li>—</li>'}</ul>
       </div>

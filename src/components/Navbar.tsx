@@ -85,6 +85,7 @@ const Navbar = () => {
             </DropdownMenu>
             <Link to="/blog/" className="text-foreground hover:text-primary transition-colors">وبلاگ</Link>
             <Link to="/about/" className="text-foreground hover:text-primary transition-colors">درباره ما</Link>
+            <Link to="/track/" className="text-foreground hover:text-primary transition-colors">پیگیری سفارش</Link>
             <Link to="/contact/" className="text-foreground hover:text-primary transition-colors">تماس با ما</Link>
           </div>
 
@@ -204,6 +205,7 @@ const Navbar = () => {
               <Link to="/category/chai/" className="text-foreground hover:text-primary transition-colors pr-2" onClick={() => setIsMenuOpen(false)}>چای ایرانی</Link>
               <Link to="/blog/" className="text-foreground hover:text-primary transition-colors" onClick={() => setIsMenuOpen(false)}>وبلاگ</Link>
               <Link to="/about/" className="text-foreground hover:text-primary transition-colors" onClick={() => setIsMenuOpen(false)}>درباره ما</Link>
+              <Link to="/track/" className="text-foreground hover:text-primary transition-colors" onClick={() => setIsMenuOpen(false)}>پیگیری سفارش</Link>
               <Link to="/contact/" className="text-foreground hover:text-primary transition-colors" onClick={() => setIsMenuOpen(false)}>تماس با ما</Link>
               <Link to="/cart/" className="text-foreground hover:text-primary transition-colors" onClick={() => setIsMenuOpen(false)}>سبد خرید</Link>
             </div>

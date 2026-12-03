@@ -45,6 +45,11 @@ const Footer = () => {
                 </Link>
               </li>
               <li>
+                <Link to="/track/" className="text-muted-foreground hover:text-primary transition-colors text-sm">
+                  پیگیری سفارش
+                </Link>
+              </li>
+              <li>
                 <Link to="/contact/" className="text-muted-foreground hover:text-primary transition-colors text-sm">
                   تماس با ما
                 </Link>

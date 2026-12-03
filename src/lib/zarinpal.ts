@@ -60,7 +60,7 @@ export interface ZarinpalVerifyResponse {
  * در production باید VITE_PANEL_API_BASE=https://api.atre-shalizar.ir ست شود.
  * هرگز نباید مقدار پیش‌فرض 127.0.0.1 داخل باندل production برود.
  */
-const API_BASE = (import.meta.env.VITE_PANEL_API_BASE || '').replace(/\/+$/, '');
+export const API_BASE = (import.meta.env.VITE_PANEL_API_BASE || '').replace(/\/+$/, '');
 
 /**
  * آدرس شروع پرداخت (StartPay) — فقط به‌عنوان fallback اگر سرور url برنگرداند.

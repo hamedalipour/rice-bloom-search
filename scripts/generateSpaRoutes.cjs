@@ -275,6 +275,11 @@ writeRoute('/checkout', {
   description: 'نهایی کردن سفارش برنج و چای ایرانی؛ انتخاب روش پرداخت و ارسال.',
   noindex: true,
 });
+writeRoute('/track', {
+  title: 'پیگیری سفارش | عطر شالیزار',
+  description: 'مشاهدهٔ وضعیت سفارش برنج و چای با کد پیگیری ۸ رقمی و شماره موبایل.',
+  noindex: true,
+});
 
 // صفحات دسته‌بندی
 const categoryPages = [
@@ -349,6 +354,6 @@ for (const b of blogPosts) {
 }
 
 console.log(
-  `✅ SPA routes generated: ${6 + categoryPages.length + products.length + blogPosts.length} pages ` +
-    `(static 4 + 2 transactional + ${categoryPages.length} categories + ${products.length} products + ${blogPosts.length} posts)`,
+  `✅ SPA routes generated: ${7 + categoryPages.length + products.length + blogPosts.length} pages ` +
+    `(static 4 + 3 transactional + ${categoryPages.length} categories + ${products.length} products + ${blogPosts.length} posts)`,
 );

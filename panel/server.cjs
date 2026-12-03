@@ -193,7 +193,8 @@ function orderNotificationText(order) {
     '🌾 سفارش پرداخت‌شده — عطر شالیزار',
     '',
     `💳 مبلغ: ${faNumber(order.amount)} تومان`,
-    `🧾 کد رهگیری: ${order.ref_id || '—'}`,
+    `🧾 کد رهگیری پرداخت: ${order.ref_id || '—'}`,
+    `🔖 کد پیگیری سفارش: ${order.tracking_code || '—'}`,
     `🕒 زمان: ${faDateTime(order.paid_at)}`,
   ];
   if (order.shipping && order.shipping.method) {
@@ -300,7 +301,9 @@ app.set('trust proxy', 1);
 // مسیرهای عمومی: سلامت سرویس و درگاه پرداخت. بقیهٔ پنل رمز می‌خواهد.
 function isPublicApi(req) {
   return (
-    req.path === '/api/health' || req.path.startsWith('/api/payment/')
+    req.path === '/api/health' ||
+    req.path === '/api/orders/track' ||
+    req.path.startsWith('/api/payment/')
   );
 }
 
@@ -347,6 +350,14 @@ function rateLimit({ windowMs, max, message }) {
 const paymentRateLimit = rateLimit({
   windowMs: 10 * 60 * 1000,
   max: 30,
+});
+
+// جستجوی سفارش با کد پیگیری + موبایل؛ سقف بالاتر چون کاربر ممکن است
+// کد را اشتباه وارد کند، اما همچنان جلوی حدس‌زدن انبوه را می‌گیرد.
+const trackRateLimit = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  max: 60,
+  message: 'تعداد جستجو زیاد بود؛ چند دقیقه بعد دوباره تلاش کنید.',
 });
 
 function safeEqual(a, b) {
@@ -1125,6 +1136,7 @@ app.post('/api/payment/request', paymentRateLimit, async (req, res) => {
     };
 
     await updateOrders((orders) => {
+      order.tracking_code = generateTrackingCode(orders);
       orders.unshift(order);
     });
 
@@ -1198,6 +1210,7 @@ app.post('/api/payment/request', paymentRateLimit, async (req, res) => {
         ? 'درگاه پرداخت ایجاد شد'
         : gatewayMessage || 'اتصال به درگاه پرداخت ناموفق بود',
       orderId: id,
+      trackingCode: order.tracking_code || null,
       amount: payable,
       itemsTotal: priced.total,
       shippingCost: shipping.cost,
@@ -1226,6 +1239,7 @@ async function verifyAuthority(authority) {
       code: 101,
       message: 'پرداخت قبلاً تایید شده است',
       ref_id: found.order.ref_id,
+      tracking_code: found.order.tracking_code || null,
       card_pan: found.order.card_pan || null,
     };
   }
@@ -1303,6 +1317,7 @@ async function verifyAuthority(authority) {
       ? 'پرداخت با موفقیت تایید شد'
       : message || 'تایید پرداخت ناموفق بود',
     ref_id: refId,
+    tracking_code: order.tracking_code || null,
     card_pan: cardPan,
   };
 }
@@ -1337,11 +1352,15 @@ app.get('/api/payment/verify', async (req, res) => {
 
   const result = await verifyAuthority(authority);
   if (result.ok) {
+    const params = new URLSearchParams({
+      payment: 'success',
+      authority,
+    });
+    if (result.tracking_code) params.set('code', result.tracking_code);
+    if (result.ref_id) params.set('ref', String(result.ref_id));
     return res.redirect(
       302,
-      `${frontendBase()}/checkout/?payment=success&authority=${encodeURIComponent(
-        authority,
-      )}`,
+      `${frontendBase()}/checkout/?${params.toString()}`,
     );
   }
   return redirectFail();
@@ -1371,6 +1390,80 @@ app.get('/api/orders', (_req, res) => {
     res.json({ ok: true, orders });
   } catch (e) {
     res.status(500).json({ ok: false, error: e.message });
+  }
+});
+
+// ---- پیگیری عمومی سفارش (بدون رمز پنل) ----
+// با «کد پیگیری ۸ رقمی + موبایل» یا با authority بلافاصله بعد از پرداخت.
+app.get('/api/orders/track', trackRateLimit, (req, res) => {
+  try {
+    const authority = String(req.query.authority || '').trim();
+    const code = String(req.query.code || '').trim();
+    const mobile = normalizeMobile(req.query.mobile || '');
+
+    if (!authority && (!/^\d{8}$/.test(code) || !/^09\d{9}$/.test(mobile))) {
+      return res.status(400).json({
+        ok: false,
+        error: 'کد پیگیری ۸ رقمی و شماره موبایل سفارش را وارد کنید.',
+      });
+    }
+
+    const orders = readJsonOrders();
+    const order = authority
+      ? orders.find((o) => String(o.authority || '') === authority)
+      : orders.find(
+          (o) =>
+            String(o.tracking_code || '') === code &&
+            normalizeMobile((o.customer || {}).mobile) === mobile,
+        );
+
+    if (!order) {
+      return res.status(404).json({
+        ok: false,
+        error: 'سفارشی با این مشخصات پیدا نشد. کد پیگیری و شماره موبایل را بررسی کنید.',
+      });
+    }
+    return res.json({ ok: true, order: publicOrderView(order) });
+  } catch (e) {
+    return res.status(500).json({ ok: false, error: 'خطا در خواندن سفارش' });
+  }
+});
+
+// ---- تغییر وضعیت آماده‌سازی/ارسال سفارش (فقط پنل با رمز) ----
+app.post('/api/orders/:id/fulfillment', async (req, res) => {
+  try {
+    const status = String((req.body || {}).status || '').trim();
+    if (!FULFILLMENT_STATUSES.includes(status)) {
+      return res.status(400).json({
+        ok: false,
+        error: 'وضعیت ارسال نامعتبر است (processing / shipped / delivered).',
+      });
+    }
+
+    const updated = await updateOrders((orders) => {
+      const order = orders.find((o) => o.id === req.params.id);
+      if (!order) return null;
+      order.fulfillment_status = status;
+      order.updated_at = new Date().toISOString();
+      if (status === 'shipped' && !order.shipped_at) {
+        order.shipped_at = new Date().toISOString();
+      }
+      if (status === 'delivered' && !order.delivered_at) {
+        order.delivered_at = new Date().toISOString();
+      }
+      return {
+        id: order.id,
+        tracking_code: order.tracking_code || null,
+        fulfillment_status: order.fulfillment_status,
+      };
+    });
+
+    if (!updated) {
+      return res.status(404).json({ ok: false, error: 'سفارش پیدا نشد.' });
+    }
+    return res.json({ ok: true, order: updated });
+  } catch (e) {
+    return res.status(500).json({ ok: false, error: e.message });
   }
 });
 
@@ -1435,6 +1528,113 @@ function writeJsonOrders(data) {
   fs.renameSync(tmp, ORDERS_FILE);
 }
 
+// ---------- پیگیری سفارش: کد ۸ رقمی + وضعیت آماده‌سازی/ارسال ----------
+const FULFILLMENT_STATUSES = ['processing', 'shipped', 'delivered'];
+
+/** کد پیگیری ۸ رقمی یکتا برای هر سفارش */
+function generateTrackingCode(orders) {
+  const used = new Set(
+    (orders || []).map((o) => String(o.tracking_code || '')).filter(Boolean),
+  );
+  for (let i = 0; i < 50; i += 1) {
+    const code = String(crypto.randomInt(10000000, 100000000));
+    if (!used.has(code)) return code;
+  }
+  return String(Date.now()).slice(-8);
+}
+
+/** سفارش‌های قدیمی که کد پیگیری ندارند، یک‌بار در شروع سرور کد می‌گیرند. */
+function ensureTrackingCodes() {
+  const orders = readJsonOrders();
+  if (!orders.length) return;
+  const used = new Set(
+    orders.map((o) => String(o.tracking_code || '')).filter(Boolean),
+  );
+  let changed = 0;
+  for (const order of orders) {
+    if (order.tracking_code) continue;
+    let code = '';
+    do {
+      code = String(crypto.randomInt(10000000, 100000000));
+    } while (used.has(code));
+    used.add(code);
+    order.tracking_code = code;
+    changed += 1;
+  }
+  if (changed) {
+    writeJsonOrders(orders);
+    console.log(`  ▸ کد پیگیری برای ${changed} سفارش قدیمی ساخته شد`);
+  }
+}
+
+/** وضعیت قابل‌نمایش برای مشتری (ترکیب پرداخت + وضعیت ارسال) */
+function customerOrderStatus(order) {
+  const status = String((order && order.status) || 'pending');
+  const fulfillment = String((order && order.fulfillment_status) || '');
+  if (status === 'paid') {
+    if (fulfillment === 'delivered') {
+      return { key: 'delivered', label: 'تحویل شده', step: 4 };
+    }
+    if (fulfillment === 'shipped') {
+      return { key: 'shipped', label: 'ارسال شده', step: 3 };
+    }
+    return { key: 'processing', label: 'در حال آماده‌سازی', step: 2 };
+  }
+  if (status === 'pending') {
+    return { key: 'pending', label: 'در انتظار پرداخت', step: 1 };
+  }
+  if (status === 'canceled') {
+    return { key: 'canceled', label: 'لغو شده', step: 0 };
+  }
+  return { key: 'failed', label: 'پرداخت ناموفق', step: 0 };
+}
+
+function maskMobile(mobile) {
+  const value = normalizeMobile(mobile);
+  if (!/^09\d{9}$/.test(value)) return '';
+  return `${value.slice(0, 4)}***${value.slice(-4)}`;
+}
+
+/** فقط اطلاعات لازم برای نمایش به مشتری؛ آدرس و ایمیل برنمی‌گردد. */
+function publicOrderView(order) {
+  const st = customerOrderStatus(order);
+  const c = order.customer || {};
+  return {
+    tracking_code: order.tracking_code || null,
+    status: order.status || 'pending',
+    status_key: st.key,
+    status_label: st.label,
+    step: st.step,
+    amount: Number(order.amount || 0),
+    items_total: Number(order.items_total || order.amount || 0),
+    shipping: order.shipping
+      ? {
+          method: order.shipping.method,
+          label: order.shipping.label,
+          cost: Number(order.shipping.cost || 0),
+          payer: order.shipping.payer,
+        }
+      : null,
+    items: (order.items || []).map((i) => ({
+      name: i.name,
+      weight: i.weight || null,
+      quantity: Number(i.quantity || 0),
+      unit_price: Number(i.unit_price || 0),
+    })),
+    customer: {
+      name: c.name || '',
+      province: c.province || '',
+      city: c.city || '',
+      mobile: maskMobile(c.mobile),
+    },
+    created_at: order.created_at || null,
+    paid_at: order.paid_at || null,
+    shipped_at: order.shipped_at || null,
+    delivered_at: order.delivered_at || null,
+    ref_id: order.ref_id || null,
+  };
+}
+
 // ---------- شروع ----------
 function onListening() {
   console.log('');
@@ -1461,6 +1661,12 @@ function onListening() {
 
 // روی هاست مدیریت‌شده، پلتفرم خودش پورت/سوکت را تعیین می‌کند و باید همهٔ
 // اینترفیس‌ها bind شود؛ اجرای دستی فقط روی لوکال‌هاست.
+try {
+  ensureTrackingCodes();
+} catch (e) {
+  console.error('ساخت کد پیگیری سفارش‌های قدیمی ناموفق بود:', e.message);
+}
+
 const server = HAS_PORT_ENV
   ? app.listen(PORT, onListening)
   : app.listen(PORT, HOST, onListening);
