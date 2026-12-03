@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import { useCart } from "@/contexts/CartContext";
+import { useAuth } from "@/contexts/AuthContext";
 import { useSEO } from "@/lib/seo";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -11,6 +12,7 @@ import { Label } from "@/components/ui/label";
 import { Phone, ShoppingCart, Trash2, MapPin, CreditCard, Loader2, ShieldCheck, Minus, Plus, Copy } from "lucide-react";
 import { requestPayment, zarinpalStartUrl, priceFmt } from "@/lib/zarinpal";
 import { trackOrder, LAST_ORDER_CODE_KEY } from "@/lib/orders";
+import { addressToCheckoutInfo, createAddress } from "@/lib/auth";
 import { PROVINCES } from "@/lib/provinces";
 import {
   DEFAULT_SHIPPING_METHOD,
@@ -69,6 +71,7 @@ const Checkout = () => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const { items, totalPrice, clearCart, updateQuantity, removeItem } = useCart();
+  const { user, refresh } = useAuth();
 
   const authority = searchParams.get("authority");
   const payment = searchParams.get("payment");
@@ -88,8 +91,19 @@ const Checkout = () => {
     return EMPTY_INFO;
   });
   const [step, setStep] = useState<1 | 2>(1);
+  // آیا هنگام ورود به صفحه پیش‌نویس وجود داشت؟ اگر بله، آدرس پیش‌فرض نباید آن را بازنویسی کند.
+  const [hadDraft] = useState(() => {
+    try {
+      return Boolean(localStorage.getItem(CHECKOUT_DRAFT_KEY));
+    } catch {
+      return false;
+    }
+  });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [paying, setPaying] = useState(false);
+  const [saveAddress, setSaveAddress] = useState(true);
+  const [addressNotice, setAddressNotice] = useState("");
+  const prefilledRef = useRef(false);
   const [tracked, setTracked] = useState<{ code: string; ref: string }>(() => ({
     code: codeParam,
     ref: refParam,
@@ -121,6 +135,21 @@ const Checkout = () => {
       /* نادیده بگیر */
     }
   }, [info]);
+
+  // اگر کاربر وارد شده و پیش‌نویسی ندارد، فرم با آدرس پیش‌فرض او پر شود.
+  useEffect(() => {
+    if (prefilledRef.current || !user) return;
+    prefilledRef.current = true;
+    if (hadDraft) return;
+    const def = user.addresses.find((a) => a.id === user.default_address_id) || null;
+    if (def) setInfo({ ...EMPTY_INFO, ...addressToCheckoutInfo(def, user.email) });
+  }, [user, hadDraft]);
+
+  // ایمیل سفارش برای کاربر واردشده همیشه ایمیل حساب است.
+  useEffect(() => {
+    if (!user) return;
+    setInfo((prev) => (prev.email === user.email ? prev : { ...prev, email: user.email }));
+  }, [user]);
 
   const setField = (key: keyof CheckoutInfo, value: string) => {
     setInfo((prev) => ({ ...prev, [key]: value }));
@@ -285,6 +314,18 @@ const Checkout = () => {
                         <Link to="/shop/">بازگشت به فروشگاه</Link>
                       </Button>
                     </div>
+
+                    {!user ? (
+                      <p className="text-sm text-muted-foreground mt-4">
+                        حساب کاربری دارید؟{" "}
+                        <Link
+                          to="/login/?next=/profile/"
+                          className="text-primary font-medium hover:underline"
+                        >
+                          با ایمیل وارد شوید و همهٔ سفارش‌هایتان را یک‌جا ببینید
+                        </Link>
+                      </p>
+                    ) : null}
                   </>
                 ) : (
                   <>
@@ -463,6 +504,31 @@ const Checkout = () => {
                       کنید. موارد ستاره‌دار (*) اجباری هستند.
                     </p>
 
+                    {user && user.addresses.length > 0 ? (
+                      <div>
+                        <Label htmlFor="saved-address">آدرس‌های من</Label>
+                        <select
+                          id="saved-address"
+                          value=""
+                          onChange={(e) => {
+                            const found = user.addresses.find((a) => a.id === e.target.value);
+                            if (found) {
+                              setInfo({ ...EMPTY_INFO, ...addressToCheckoutInfo(found, user.email) });
+                              setErrors({});
+                            }
+                          }}
+                          className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                        >
+                          <option value="">انتخاب از آدرس‌های ذخیره‌شده</option>
+                          {user.addresses.map((a) => (
+                            <option key={a.id} value={a.id}>
+                              {a.label} — {a.city} — {a.address.slice(0, 30)}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    ) : null}
+
                     <div className="space-y-3">
                       <div>
                         <Label htmlFor="customer-name">نام و نام خانوادگی *</Label>
@@ -573,6 +639,23 @@ const Checkout = () => {
                         )}
                       </div>
 
+                      {user ? (
+                        <div className="space-y-2">
+                          <label className="flex items-center gap-2 text-sm">
+                            <input
+                              type="checkbox"
+                              className="accent-green-600"
+                              checked={saveAddress}
+                              onChange={(e) => setSaveAddress(e.target.checked)}
+                            />
+                            این آدرس را در حسابم ذخیره کن
+                          </label>
+                          {addressNotice ? (
+                            <p className="text-xs text-muted-foreground">{addressNotice}</p>
+                          ) : null}
+                        </div>
+                      ) : null}
+
                       <div>
                         <Label>روش ارسال *</Label>
                         <div className="space-y-2 mt-1">
@@ -615,15 +698,24 @@ const Checkout = () => {
                       </div>
 
                       <div>
-                        <Label htmlFor="customer-email">ایمیل (اختیاری)</Label>
+                        <Label htmlFor="customer-email">
+                          {user ? "ایمیل حساب شما" : "ایمیل (اختیاری)"}
+                        </Label>
                         <Input
                           id="customer-email"
                           type="email"
                           dir="ltr"
                           placeholder="name@example.com"
-                          value={info.email}
+                          value={user ? user.email : info.email}
                           onChange={(e) => setField("email", e.target.value)}
+                          readOnly={Boolean(user)}
+                          className={user ? "bg-muted/40 text-muted-foreground" : ""}
                         />
+                        {user ? (
+                          <p className="text-xs text-muted-foreground mt-1">
+                            سفارش‌های این حساب همیشه با همین ایمیل ثبت می‌شوند.
+                          </p>
+                        ) : null}
                       </div>
 
                       <div>
@@ -808,8 +900,28 @@ const Checkout = () => {
     return Object.keys(next).length === 0;
   }
 
+  async function saveAddressToAccount() {
+    if (!user || !saveAddress) return;
+    const result = await createAddress({
+      label: "آدرس خرید",
+      name: info.name.trim(),
+      mobile: normalizeMobile(info.phone),
+      province: info.province,
+      city: info.city.trim(),
+      address: info.address.trim(),
+      postal_code: normalizePostalCode(info.postalCode),
+    });
+    if (result.ok) {
+      setAddressNotice("");
+      void refresh();
+    } else {
+      setAddressNotice(result.message);
+    }
+  }
+
   function goToPayment() {
     if (!validateInfo()) return;
+    void saveAddressToAccount();
     setStep(2);
     window.scrollTo({ top: 0, behavior: "smooth" });
   }

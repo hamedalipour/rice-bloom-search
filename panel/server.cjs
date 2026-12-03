@@ -1455,7 +1455,13 @@ app.post('/api/payment/request', paymentRateLimit, async (req, res) => {
 
     // ---- اعتبارسنجی اطلاعات ارسال (سمت سرور، مستقل از اعتبارسنجی مرورگر) ----
     const name = cleanText(customer_name, 120);
-    const email = cleanText(customer_email, 120);
+    const account = await sessionFromRequest(req).catch(() => null);
+    let email = cleanText(customer_email, 120);
+    if (account) {
+      email = account.user.email;
+    } else if (email) {
+      email = normalizeEmail(email);
+    }
     const mobile = normalizeMobile(customer_mobile);
     const province = cleanText(customer_province, 60);
     const city = cleanText(customer_city, 60);

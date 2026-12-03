@@ -80,6 +80,7 @@ export async function requestPayment(input: ZarinpalRequestInput): Promise<Zarin
   try {
     const res = await fetch(`${API_BASE}/api/payment/request`, {
       method: 'POST',
+      credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(input),
     });

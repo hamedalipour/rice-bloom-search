@@ -118,3 +118,17 @@ export function safeNext(raw: string | null): string {
   }
   return raw;
 }
+
+/** تبدیل آدرس ذخیره‌شده به شکل فرم چک‌اوت. */
+export function addressToCheckoutInfo(address: Address, email = "") {
+  return {
+    name: address.name,
+    phone: address.mobile,
+    province: address.province,
+    city: address.city,
+    address: address.address,
+    postalCode: address.postal_code,
+    email,
+    notes: "",
+  };
+}
