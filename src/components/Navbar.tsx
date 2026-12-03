@@ -88,14 +88,18 @@ const Navbar = () => {
             <Link to="/blog/" className="text-foreground hover:text-primary transition-colors">وبلاگ</Link>
             <Link to="/about/" className="text-foreground hover:text-primary transition-colors">درباره ما</Link>
             <Link to="/track/" className="text-foreground hover:text-primary transition-colors">پیگیری سفارش</Link>
-            <Link to={user ? "/profile/" : "/login/"} className="text-foreground hover:text-primary transition-colors">
-              {user ? "حساب من" : "ورود"}
-            </Link>
             <Link to="/contact/" className="text-foreground hover:text-primary transition-colors">تماس با ما</Link>
           </div>
 
-          {/* سبد خرید + منوی موبایل */}
+          {/* ورود + سبد خرید + منوی موبایل */}
           <div className="flex items-center gap-4">
+            <Link
+              to={user ? "/profile/" : "/login/"}
+              className="hidden md:inline-flex text-foreground hover:text-primary transition-colors whitespace-nowrap"
+            >
+              {user ? "حساب من" : "ورود"}
+            </Link>
+
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button
