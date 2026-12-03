@@ -426,3 +426,47 @@ cd /home/USER/apps/atre-api && \
 - [ ] یک پرداخت واقعی از مرورگر تا انتها، برای تأیید callback و `status: paid`
 - [ ] ادغام PR #2 و Submit سایتمپ در Search Console
 
+---
+
+## ۹) ورود مشتری با ایمیل
+
+ورود مشتری **اختیاری** است؛ خرید مهمان و صفحهٔ `/track/` بدون ورود کار می‌کنند. ورود با کد یکبارمصرف ۶ رقمی به ایمیل انجام می‌شود و تا وقتی SMTP تنظیم نشده باشد، ورود با پیام «ورود با ایمیل فعلاً فعال نیست» غیرفعال می‌ماند (سایت و خرید سالم می‌مانند).
+
+### ۹.۱) ساخت صندوق ایمیل
+
+1. cPanel → **Email Accounts** → **Create**.
+2. آدرس: `no-reply@atre-shalizar.ir` با رمز قوی (این رمز همان `SMTP_PASS` است).
+3. پس از ساخت، از همان صفحه **Connect Devices** → اطلاعات SMTP را بردارید (معمولاً `mail.atre-shalizar.ir`، پورت `465`، SSL/TLS).
+
+### ۹.۲) تنظیم متغیرهای محیطی
+
+cPanel → **Setup Node.js App** → اپ `atre-api` → **Environment Variables**:
+
+```
+SMTP_HOST=mail.atre-shalizar.ir
+SMTP_PORT=465
+SMTP_SECURE=true
+SMTP_USER=no-reply@atre-shalizar.ir
+SMTP_PASS=<رمز صندوق ایمیل>
+MAIL_FROM=عطر شالیزار <no-reply@atre-shalizar.ir>
+AUTH_COOKIE_DOMAIN=.atre-shalizar.ir
+```
+
+سپس **Restart** کنید. نیازی به `npm install` نیست؛ ارسال ایمیل بدون وابستگی و با `node:net`/`node:tls` انجام می‌شود.
+
+> روی Passenger مقدار `MAIL_PROVIDER=console` پذیرفته نمی‌شود؛ اگر SMTP تنظیم نشده باشد ورود عمداً غیرفعال می‌ماند، نه اینکه خطا بدهد.
+
+### ۹.۳) بررسی و تست
+
+- `GET https://api.atre-shalizar.ir/api/auth/status` باید `enabled: true` برگرداند.
+- cPanel → **Email Deliverability** → برای دامنه، **SPF** و **DKIM** را فعال/اصلاح کنید.
+- یک ایمیل آزمایشی به Gmail بفرستید و پوشهٔ Spam را هم ببینید؛ اگر در Spam رفت، SPF/DKIM/DMARC را کامل کنید.
+- یک ورود واقعی با ایمیل فروشگاه تست کنید و سفارش قدیمی `59779115` را با موبایل `09015137562` در تب «اتصال سفارش» به حساب وصل کنید.
+
+### ۹.۴) داده‌ها و امنیت
+
+- `users.json`، `sessions.json` و `otp.json` در `panel/data/` ذخیره می‌شوند و هرگز از وب قابل دسترسی نیستند.
+- کوکی نشست `atre_session` از نوع HttpOnly با `SameSite=Lax` و روی دامنهٔ `.atre-shalizar.ir` تنظیم می‌شود.
+- استقرار شامل دو بخش است: `panel/server.cjs` با Fileman آپلود و اپ Restart شود؛ فرانت‌اند با همان GitHub Actions FTP منتشر می‌شود.
+
+

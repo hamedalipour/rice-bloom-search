@@ -280,6 +280,16 @@ writeRoute('/track', {
   description: 'مشاهدهٔ وضعیت سفارش برنج و چای با کد پیگیری ۸ رقمی و شماره موبایل.',
   noindex: true,
 });
+writeRoute('/login', {
+  title: 'ورود به حساب | عطر شالیزار',
+  description: 'ورود با ایمیل و کد یکبارمصرف به حساب عطر شالیزار.',
+  noindex: true,
+});
+writeRoute('/profile', {
+  title: 'حساب من | عطر شالیزار',
+  description: 'سفارش‌ها و آدرس‌های ذخیره‌شدهٔ شما در عطر شالیزار.',
+  noindex: true,
+});
 
 // صفحات دسته‌بندی
 const categoryPages = [
@@ -354,6 +364,6 @@ for (const b of blogPosts) {
 }
 
 console.log(
-  `✅ SPA routes generated: ${7 + categoryPages.length + products.length + blogPosts.length} pages ` +
-    `(static 4 + 3 transactional + ${categoryPages.length} categories + ${products.length} products + ${blogPosts.length} posts)`,
+  `✅ SPA routes generated: ${9 + categoryPages.length + products.length + blogPosts.length} pages ` +
+    `(static 4 + 5 transactional + ${categoryPages.length} categories + ${products.length} products + ${blogPosts.length} posts)`,
 );
