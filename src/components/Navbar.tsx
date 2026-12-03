@@ -12,6 +12,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { useState } from "react";
 import { useCart } from "@/contexts/CartContext";
+import { useAuth } from "@/contexts/AuthContext";
 
 const ORDER_PHONE = "09354299785";
 const priceFmt = (n: number) => Number(n || 0).toLocaleString("fa-IR");
@@ -19,6 +20,7 @@ const priceFmt = (n: number) => Number(n || 0).toLocaleString("fa-IR");
 const Navbar = () => {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const { items, itemCount, totalPrice, updateQuantity, removeItem } = useCart();
+  const { user } = useAuth();
 
   return (
     <nav className="sticky top-0 z-50 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60 border-b border-border">
@@ -86,6 +88,9 @@ const Navbar = () => {
             <Link to="/blog/" className="text-foreground hover:text-primary transition-colors">وبلاگ</Link>
             <Link to="/about/" className="text-foreground hover:text-primary transition-colors">درباره ما</Link>
             <Link to="/track/" className="text-foreground hover:text-primary transition-colors">پیگیری سفارش</Link>
+            <Link to={user ? "/profile/" : "/login/"} className="text-foreground hover:text-primary transition-colors">
+              {user ? "حساب من" : "ورود"}
+            </Link>
             <Link to="/contact/" className="text-foreground hover:text-primary transition-colors">تماس با ما</Link>
           </div>
 
@@ -206,6 +211,9 @@ const Navbar = () => {
               <Link to="/blog/" className="text-foreground hover:text-primary transition-colors" onClick={() => setIsMenuOpen(false)}>وبلاگ</Link>
               <Link to="/about/" className="text-foreground hover:text-primary transition-colors" onClick={() => setIsMenuOpen(false)}>درباره ما</Link>
               <Link to="/track/" className="text-foreground hover:text-primary transition-colors" onClick={() => setIsMenuOpen(false)}>پیگیری سفارش</Link>
+              <Link to={user ? "/profile/" : "/login/"} className="text-foreground hover:text-primary transition-colors" onClick={() => setIsMenuOpen(false)}>
+                {user ? "حساب من" : "ورود"}
+              </Link>
               <Link to="/contact/" className="text-foreground hover:text-primary transition-colors" onClick={() => setIsMenuOpen(false)}>تماس با ما</Link>
               <Link to="/cart/" className="text-foreground hover:text-primary transition-colors" onClick={() => setIsMenuOpen(false)}>سبد خرید</Link>
             </div>
