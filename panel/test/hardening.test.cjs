@@ -49,7 +49,38 @@ test('spoofed X-Forwarded-For does not bypass the auth IP limit', async () => {
   }
 });
 
-// --- ۳) فایل دادهٔ خراب باید خطا بدهد و بازنویسی/پاک نشود ---
+// --- ۳) سقف روزانهٔ ارسال کد با منقضی‌شدن کد ریست نمی‌شود ---
+test('daily OTP cap survives code expiry', async () => {
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tehran' }).format(new Date());
+  const srv = await startServer({
+    port: 3918,
+    seed(dataDir) {
+      fs.writeFileSync(
+        path.join(dataDir, 'otp.json'),
+        JSON.stringify({
+          'capped@example.com': {
+            day: today,
+            day_count: 10,
+            sent_at: new Date(Date.now() - 2 * 60 * 1000).toISOString(),
+            expires_at: new Date(Date.now() - 60 * 1000).toISOString(),
+          },
+        }),
+      );
+    },
+  });
+  try {
+    const client = makeClient(srv.base);
+    const r = await client.req('/api/auth/request-otp', {
+      method: 'POST',
+      body: { email: 'capped@example.com' },
+    });
+    assert.equal(r.status, 429, 'expired code must not reset the daily send cap');
+  } finally {
+    await srv.stop();
+  }
+});
+
+// --- ۴) فایل دادهٔ خراب باید خطا بدهد و بازنویسی/پاک نشود ---
 test('corrupt data file fails closed and is preserved with a backup', async () => {
   const srv = await startServer({ port: 3917 });
   try {

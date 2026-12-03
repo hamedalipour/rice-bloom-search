@@ -131,15 +131,24 @@ const AUTH_SECRET = (() => {
   if (fromEnv) return fromEnv;
   // راز پایدار و تصادفی برای هش کدهای یکبارمصرف؛ اگر نباشد یک‌بار ساخته و ذخیره می‌شود.
   const secretFile = path.join(DATA_DIR, 'auth-secret');
-  try {
-    const saved = fs.readFileSync(secretFile, 'utf8').trim();
-    if (saved) return saved;
-  } catch {}
+  const readSecret = () => {
+    try {
+      const saved = fs.readFileSync(secretFile, 'utf8').trim();
+      return saved || '';
+    } catch {
+      return '';
+    }
+  };
+  const saved = readSecret();
+  if (saved) return saved;
   const generated = crypto.randomBytes(32).toString('hex');
   try {
-    fs.writeFileSync(secretFile, generated + '\n', { mode: 0o600 });
-  } catch {}
-  return generated;
+    // wx: اگر پروسهٔ دیگری هم‌زمان ساخت، همان مقدار او خوانده می‌شود.
+    fs.writeFileSync(secretFile, generated + '\n', { mode: 0o600, flag: 'wx' });
+    return generated;
+  } catch {
+    return readSecret() || generated;
+  }
 })();
 
 const SMTP_HOST = (process.env.SMTP_HOST || '').trim();
@@ -469,6 +478,14 @@ function hashOtp(email, code) {
   return sha256Hex(`${AUTH_SECRET}:${email}:${code}`);
 }
 
+/** فقط خود کد را پاک می‌کند؛ شمارندهٔ روزانه و زمان ارسال برای سقف‌ها می‌ماند. */
+function clearOtpCode(record) {
+  if (!record || typeof record !== 'object') return;
+  delete record.code_hash;
+  delete record.expires_at;
+  delete record.attempts;
+}
+
 const corruptBackedUp = new Set();
 function readJsonFile(file, fallback) {
   let raw;
@@ -628,8 +645,14 @@ function visibleOrdersFor(user) {
 }
 
 function displayNameFor(user) {
-  const newest = visibleOrdersFor(user)
-    .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')))[0];
+  let newest;
+  try {
+    newest = visibleOrdersFor(user)
+      .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')))[0];
+  } catch {
+    // اگر فایل سفارش‌ها خراب باشد، ورود و نمایش پروفایل نباید از کار بیفتد.
+    newest = null;
+  }
   return (
     cleanText((newest && newest.customer && newest.customer.name) || user.name || '', 100) ||
     'مشتری عطر شالیزار'
@@ -1989,7 +2012,12 @@ app.post('/api/auth/request-otp', authIpLimit, trustedOrigin, jsonBodyOnly, asyn
     // بررسی سقف‌ها و ثبت رکورد داخل قفل انجام می‌شود تا چند پروسه هم‌زمان از حد عبور نکنند.
     const reserved = await updateJsonFile(OTP_FILE, {}, (store) => {
       for (const [key, value] of Object.entries(store)) {
-        if (!value || Date.parse(value.expires_at) <= now) delete store[key];
+        if (!value) continue;
+        if (value.expires_at && Date.parse(value.expires_at) <= now) {
+          // شمارندهٔ روزانه و زمان آخرین ارسال حفظ می‌شود؛ فقط خود کد منقضی پاک می‌شود.
+          clearOtpCode(value);
+          if (!value.day && !value.sent_at) delete store[key];
+        }
       }
       const existing = store[email];
       if (existing && existing.sent_at && now - Date.parse(existing.sent_at) < OTP_RESEND_MS) {
@@ -2045,17 +2073,19 @@ app.post('/api/auth/verify-otp', authVerifyLimit, trustedOrigin, jsonBodyOnly, a
     }
 
     const now = Date.now();
-    // خواندن، شمردن تلاش و حذف رکورد در یک قفل انجام می‌شود تا حدس هم‌زمان از سقف عبور نکند.
+    // خواندن، شمردن تلاش و مصرف کد در یک قفل انجام می‌شود تا حدس هم‌زمان از سقف عبور نکند.
     const check = await updateJsonFile(OTP_FILE, {}, (store) => {
       const record = store[email];
-      if (!record || Date.parse(record.expires_at) <= now) return { status: 400 };
+      if (!record || !record.code_hash || !record.expires_at || Date.parse(record.expires_at) <= now) {
+        return { status: 400 };
+      }
       if (Number(record.attempts || 0) >= OTP_MAX_ATTEMPTS) {
-        delete store[email];
+        clearOtpCode(record);
         return { status: 429 };
       }
       record.attempts = Number(record.attempts || 0) + 1;
       if (!safeEqual(record.code_hash, hashOtp(email, code))) return { status: 400 };
-      delete store[email];
+      clearOtpCode(record);
       return { ok: true };
     });
 
@@ -2074,9 +2104,15 @@ app.post('/api/auth/verify-otp', authVerifyLimit, trustedOrigin, jsonBodyOnly, a
         found.email_verified_at = found.email_verified_at || nowIso;
         return found;
       }
-      const newest = readJsonOrders()
-        .filter((o) => normalizeEmail((o.customer || {}).email) === email)
-        .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')))[0];
+      let newest = null;
+      try {
+        newest = readJsonOrders()
+          .filter((o) => normalizeEmail((o.customer || {}).email) === email)
+          .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')))[0];
+      } catch {
+        // فایل سفارش‌ها خراب است؛ ساخت حساب باید همچنان انجام شود.
+        newest = null;
+      }
       found = {
         id: crypto.randomUUID(),
         email,
@@ -2121,9 +2157,15 @@ app.post('/api/auth/logout', trustedOrigin, async (req, res) => {
 });
 
 app.get('/api/auth/me', requireCustomer, (req, res) => {
-  const orders = visibleOrdersFor(req.customer).filter((o) =>
-    ['paid', 'pending'].includes(o.status),
-  );
+  let orders = [];
+  try {
+    orders = visibleOrdersFor(req.customer).filter((o) =>
+      ['paid', 'pending'].includes(o.status),
+    );
+  } catch {
+    // فایل سفارش‌ها خراب است؛ نشست و ورود نباید قطع شود.
+    orders = [];
+  }
   return res.json({
     ok: true,
     user: {
