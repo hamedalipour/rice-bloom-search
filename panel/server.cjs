@@ -159,6 +159,9 @@ const SMTP_SECURE =
 const SMTP_USER = (process.env.SMTP_USER || '').trim();
 const SMTP_PASS = process.env.SMTP_PASS || '';
 const SMTP_HELO = (process.env.SMTP_HELO || 'atre-shalizar.ir').trim();
+// برای رلهٔ محلی cPanel که گواهی معتبر دامنه ندارد؛ فقط با هاست لوکال استفاده شود.
+const SMTP_SERVERNAME = (process.env.SMTP_SERVERNAME || '').trim();
+const SMTP_TLS_INSECURE = String(process.env.SMTP_TLS_INSECURE || '').toLowerCase() === 'true';
 const MAIL_FROM = (process.env.MAIL_FROM || SMTP_USER || '').trim();
 const MAIL_PROVIDER = (process.env.MAIL_PROVIDER || '').trim().toLowerCase();
 const MAIL_CONSOLE_ALLOWED =
@@ -715,11 +718,18 @@ function smtpDialogue(socket) {
   return { readReply, send, detach };
 }
 
+function smtpTlsOptions(extra = {}) {
+  const options = { ...extra };
+  if (SMTP_SERVERNAME) options.servername = SMTP_SERVERNAME;
+  if (SMTP_TLS_INSECURE) options.rejectUnauthorized = false;
+  return options;
+}
+
 function connectSmtp() {
   return new Promise((resolve, reject) => {
     const onError = (err) => reject(err);
     const socket = SMTP_SECURE
-      ? tls.connect({ host: SMTP_HOST, port: SMTP_PORT, servername: SMTP_HOST }, () => {
+      ? tls.connect(smtpTlsOptions({ host: SMTP_HOST, port: SMTP_PORT }), () => {
           socket.removeListener('error', onError);
           resolve(socket);
         })
@@ -735,7 +745,7 @@ function connectSmtp() {
 function startTls(socket) {
   return new Promise((resolve, reject) => {
     const onError = (err) => reject(err);
-    const secure = tls.connect({ socket, servername: SMTP_HOST }, () => {
+    const secure = tls.connect(smtpTlsOptions({ socket }), () => {
       secure.removeListener('error', onError);
       resolve(secure);
     });

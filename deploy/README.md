@@ -456,10 +456,33 @@ AUTH_COOKIE_DOMAIN=.atre-shalizar.ir
 
 > روی Passenger مقدار `MAIL_PROVIDER=console` پذیرفته نمی‌شود؛ اگر SMTP تنظیم نشده باشد ورود عمداً غیرفعال می‌ماند، نه اینکه خطا بدهد.
 
+#### رلهٔ محلی cPanel (وقتی گواهی `mail.atre-shalizar.ir` معتبر نیست)
+
+روی بعضی هاست‌های اشتراکی، سرویس SMTP با گواهی سرور (`nphost4.parsblog.com`) پاسخ می‌دهد و گواهی معتبر برای `mail.atre-shalizar.ir` ندارد. در این حالت به‌جای SMTP عمومی، از رلهٔ محلی همان سرور استفاده کنید:
+
+```
+SMTP_HOST=127.0.0.1
+SMTP_PORT=465
+SMTP_SECURE=true
+SMTP_SERVERNAME=nphost4.parsblog.com
+SMTP_TLS_INSECURE=true
+SMTP_USER=no-reply@atre-shalizar.ir
+SMTP_PASS=<رمز صندوق ایمیل>
+SMTP_HELO=atre-shalizar.ir
+MAIL_FROM=عطر شالیزار <no-reply@atre-shalizar.ir>
+AUTH_COOKIE_DOMAIN=.atre-shalizar.ir
+```
+
+`SMTP_TLS_INSECURE` فقط وقتی مجاز است که `SMTP_HOST` روی لوکال (`127.0.0.1`) باشد؛ چون ترافیک از خود سرور خارج نمی‌شود. هرگز آن را برای SMTP اینترنتی روشن نکنید.
+
 ### ۹.۳) بررسی و تست
 
 - `GET https://api.atre-shalizar.ir/api/auth/status` باید `enabled: true` برگرداند.
-- cPanel → **Email Deliverability** → برای دامنه، **SPF** و **DKIM** را فعال/اصلاح کنید.
+- چون DNS دامنه روی **Cloudflare** است، cPanel نمی‌تواند رکوردهای SPF/DKIM را نصب کند. این رکوردها را در Cloudflare (DNS only / ابر خاکستری) اضافه کنید:
+  - `TXT` روی `@` با مقدار `v=spf1 ip4:89.39.208.237 ~all`
+  - `TXT` روی `default._domainkey` با مقدار DKIM که در cPanel → **Email Deliverability** زیر «Suggested Record» نمایش داده می‌شود (با `v=DKIM1; k=rsa; p=...`)
+  - (اختیاری) `TXT` روی `_dmarc` با مقدار `v=DMARC1; p=none; rua=mailto:hamedalipour38@gmail.com`
+  - برای دریافت ایمیل: `A` روی `mail` → `89.39.208.237` (DNS only) و `MX` روی `@` → `mail.atre-shalizar.ir` با اولویت ۱۰.
 - یک ایمیل آزمایشی به Gmail بفرستید و پوشهٔ Spam را هم ببینید؛ اگر در Spam رفت، SPF/DKIM/DMARC را کامل کنید.
 - یک ورود واقعی با ایمیل فروشگاه تست کنید و سفارش قدیمی `59779115` را با موبایل `09015137562` در تب «اتصال سفارش» به حساب وصل کنید.
 
