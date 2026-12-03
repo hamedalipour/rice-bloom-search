@@ -410,7 +410,7 @@ const Profile = () => {
             </CardContent>
           </Card>
 
-          <Tabs defaultValue="orders" className="space-y-4">
+          <Tabs defaultValue="orders" dir="rtl" className="space-y-4">
             <TabsList className="grid w-full grid-cols-3">
               <TabsTrigger value="orders">سفارش‌های من</TabsTrigger>
               <TabsTrigger value="addresses">آدرس‌های من</TabsTrigger>
@@ -786,6 +786,7 @@ const Profile = () => {
               <div>
                 <Label htmlFor="address-province">استان *</Label>
                 <Select
+                  dir="rtl"
                   value={form.province || undefined}
                   onValueChange={(value) => setField("province", value)}
                 >

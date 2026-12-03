@@ -126,11 +126,6 @@ All colors MUST be HSL.
     text-align: left;
   }
   
-  /* RTL Flexbox fixes */
-  .flex {
-    direction: rtl;
-  }
-  
   /* Numbers should be LTR */
   input[type="number"],
   input[type="tel"],
