@@ -19,6 +19,8 @@ const cors = require('cors');
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
+const net = require('net');
+const tls = require('tls');
 const { execFile } = require('child_process');
 
 const ROOT = path.join(__dirname, '..');
@@ -100,6 +102,55 @@ const ALLOWED_ORIGINS = (
   .split(',')
   .map((s) => s.trim())
   .filter(Boolean);
+
+// ---- دادهٔ پایدار مشتری و پیکربندی ورود با ایمیل ----
+const DATA_DIR = process.env.PANEL_DATA_DIR || path.join(__dirname, 'data');
+fs.mkdirSync(DATA_DIR, { recursive: true });
+const USERS_FILE = path.join(DATA_DIR, 'users.json');
+const SESSIONS_FILE = path.join(DATA_DIR, 'sessions.json');
+const OTP_FILE = path.join(DATA_DIR, 'otp.json');
+
+const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const AUTH_COOKIE_NAME = 'atre_session';
+const AUTH_COOKIE_DOMAIN = (
+  process.env.AUTH_COOKIE_DOMAIN ||
+  (IS_PRODUCTION || process.env.PASSENGER_APP_ENV || process.env.PASSENGER_BASE_URI
+    ? '.atre-shalizar.ir'
+    : '')
+).trim();
+const COOKIE_SECURE =
+  IS_PRODUCTION ||
+  Boolean(process.env.PASSENGER_APP_ENV) ||
+  Boolean(process.env.PASSENGER_BASE_URI);
+const AUTH_SECRET = (
+  process.env.AUTH_SECRET ||
+  `${ADMIN_PASS}|${ZARINPAL_MERCHANT_ID}|atre-auth`
+).trim();
+
+const SMTP_HOST = (process.env.SMTP_HOST || '').trim();
+const SMTP_PORT = Number(process.env.SMTP_PORT) || 465;
+const SMTP_SECURE =
+  String(process.env.SMTP_SECURE || '').toLowerCase() === 'true' ||
+  (!process.env.SMTP_SECURE && SMTP_PORT === 465);
+const SMTP_USER = (process.env.SMTP_USER || '').trim();
+const SMTP_PASS = process.env.SMTP_PASS || '';
+const SMTP_HELO = (process.env.SMTP_HELO || 'atre-shalizar.ir').trim();
+const MAIL_FROM = (process.env.MAIL_FROM || SMTP_USER || '').trim();
+const MAIL_PROVIDER = (process.env.MAIL_PROVIDER || '').trim().toLowerCase();
+const MAIL_CONSOLE_ALLOWED =
+  !IS_PRODUCTION &&
+  !process.env.PASSENGER_APP_ENV &&
+  !process.env.PASSENGER_BASE_URI;
+const MAIL_CONFIGURED =
+  MAIL_PROVIDER === 'console'
+    ? MAIL_CONSOLE_ALLOWED
+    : Boolean(SMTP_HOST && MAIL_FROM);
+const MAIL_PROVIDER_LABEL =
+  MAIL_PROVIDER === 'console' && MAIL_CONSOLE_ALLOWED
+    ? 'console'
+    : SMTP_HOST && MAIL_FROM
+      ? 'smtp'
+      : null;
 
 // ---- اطلاع‌رسانی سفارش (بله / تلگرام / وب‌هوک) ----
 // هر کانالی که تنظیم شود، بعد از هر پرداخت موفق پیام می‌گیرد.
@@ -303,7 +354,9 @@ function isPublicApi(req) {
   return (
     req.path === '/api/health' ||
     req.path === '/api/orders/track' ||
-    req.path.startsWith('/api/payment/')
+    req.path.startsWith('/api/payment/') ||
+    req.path.startsWith('/api/auth/') ||
+    req.path.startsWith('/api/me/')
   );
 }
 
@@ -367,6 +420,375 @@ function safeEqual(a, b) {
   return crypto.timingSafeEqual(ba, bb);
 }
 
+function normalizeEmail(value) {
+  return String(value == null ? '' : value).trim().toLowerCase().slice(0, 254);
+}
+
+function isValidEmail(value) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(normalizeEmail(value));
+}
+
+function maskEmail(email) {
+  const value = normalizeEmail(email);
+  const at = value.indexOf('@');
+  if (at < 1) return '';
+  return `${value.slice(0, 1)}***${value.slice(at)}`;
+}
+
+function sha256Hex(value) {
+  return crypto.createHash('sha256').update(String(value)).digest('hex');
+}
+
+function hashOtp(email, code) {
+  return sha256Hex(`${AUTH_SECRET}:${email}:${code}`);
+}
+
+function readJsonFile(file, fallback) {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
+    return parsed == null ? fallback : parsed;
+  } catch {
+    return fallback;
+  }
+}
+
+function writeJsonFile(file, data) {
+  const serialized = JSON.stringify(data, null, 2) + '\n';
+  JSON.parse(serialized);
+  const tmp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, serialized, 'utf8');
+  fs.renameSync(tmp, file);
+}
+
+async function withFileLock(file, fn) {
+  const lockFile = `${file}.lock`;
+  const deadline = Date.now() + 5000;
+  for (;;) {
+    try {
+      fs.closeSync(fs.openSync(lockFile, 'wx'));
+      break;
+    } catch (e) {
+      if (e.code !== 'EEXIST') throw e;
+      try {
+        if (Date.now() - fs.statSync(lockFile).mtimeMs > 5000) fs.unlinkSync(lockFile);
+      } catch {}
+      if (Date.now() > deadline) throw new Error('ذخیره‌سازی مشغول است؛ دوباره تلاش کنید.');
+      await new Promise((r) => setTimeout(r, 25));
+    }
+  }
+  try {
+    return await fn();
+  } finally {
+    try { fs.unlinkSync(lockFile); } catch {}
+  }
+}
+
+async function updateJsonFile(file, fallback, mutator) {
+  return withFileLock(file, async () => {
+    const data = readJsonFile(file, fallback);
+    const result = await mutator(data);
+    writeJsonFile(file, data);
+    return result;
+  });
+}
+
+function parseCookies(req) {
+  const header = String(req.get('cookie') || '');
+  const out = {};
+  for (const part of header.split(';')) {
+    const eq = part.indexOf('=');
+    if (eq < 0) continue;
+    const key = part.slice(0, eq).trim();
+    if (!key) continue;
+    try { out[key] = decodeURIComponent(part.slice(eq + 1).trim()); } catch {}
+  }
+  return out;
+}
+
+function serializeCookie(name, value, opts = {}) {
+  const parts = [`${name}=${encodeURIComponent(value)}`];
+  parts.push(`Path=${opts.path || '/'}`);
+  if (opts.maxAge !== undefined) parts.push(`Max-Age=${opts.maxAge}`);
+  if (opts.domain) parts.push(`Domain=${opts.domain}`);
+  if (opts.httpOnly !== false) parts.push('HttpOnly');
+  if (opts.secure) parts.push('Secure');
+  parts.push(`SameSite=${opts.sameSite || 'Lax'}`);
+  return parts.join('; ');
+}
+
+function setSessionCookie(res, token) {
+  res.append('Set-Cookie', serializeCookie(AUTH_COOKIE_NAME, token, {
+    maxAge: Math.floor(SESSION_TTL_MS / 1000),
+    domain: AUTH_COOKIE_DOMAIN || undefined,
+    secure: COOKIE_SECURE,
+  }));
+}
+
+function clearSessionCookie(res) {
+  res.append('Set-Cookie', serializeCookie(AUTH_COOKIE_NAME, '', {
+    maxAge: 0,
+    domain: AUTH_COOKIE_DOMAIN || undefined,
+    secure: COOKIE_SECURE,
+  }));
+}
+
+async function createSession(userId) {
+  const token = crypto.randomBytes(32).toString('base64url');
+  const now = Date.now();
+  await updateJsonFile(SESSIONS_FILE, [], (sessions) => {
+    const alive = sessions.filter((s) => Date.parse(s.expires_at) > now);
+    alive.push({
+      token_hash: sha256Hex(token),
+      user_id: userId,
+      created_at: new Date(now).toISOString(),
+      expires_at: new Date(now + SESSION_TTL_MS).toISOString(),
+      last_seen_at: new Date(now).toISOString(),
+    });
+    sessions.length = 0;
+    sessions.push(...alive);
+  });
+  return token;
+}
+
+async function sessionFromRequest(req) {
+  const token = parseCookies(req)[AUTH_COOKIE_NAME];
+  if (!token) return null;
+  const hash = sha256Hex(token);
+  const sessions = readJsonFile(SESSIONS_FILE, []);
+  const session = sessions.find(
+    (s) => s.token_hash === hash && Date.parse(s.expires_at) > Date.now(),
+  );
+  if (!session) return null;
+  const users = readJsonFile(USERS_FILE, []);
+  const user = users.find((u) => u.id === session.user_id);
+  return user ? { user, session } : null;
+}
+
+async function requireCustomer(req, res, next) {
+  try {
+    const ctx = await sessionFromRequest(req);
+    if (!ctx) return res.status(401).json({ ok: false, error: 'برای دیدن این بخش وارد شوید.' });
+    req.customer = ctx.user;
+    req.session = ctx.session;
+    return next();
+  } catch (e) {
+    return next(e);
+  }
+}
+
+function visibleOrdersFor(user) {
+  const claimed = new Set((user.claimed_orders || []).map((c) => c.order_id));
+  return readJsonOrders().filter((order) => {
+    if (claimed.has(order.id)) return true;
+    const email = normalizeEmail((order.customer || {}).email);
+    return Boolean(email) && email === user.email;
+  });
+}
+
+function displayNameFor(user) {
+  const newest = visibleOrdersFor(user)
+    .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')))[0];
+  return (
+    cleanText((newest && newest.customer && newest.customer.name) || user.name || '', 100) ||
+    'مشتری عطر شالیزار'
+  );
+}
+
+// ---- SMTP کوچک و بدون وابستگی: net/tls + EHLO/STARTTLS/AUTH LOGIN/DATA ----
+function smtpDialogue(socket) {
+  let buffer = '';
+  let failure = null;
+  const waiters = [];
+
+  const flush = () => {
+    while (waiters.length) {
+      const idx = buffer.indexOf('\r\n');
+      if (idx < 0) break;
+      const line = buffer.slice(0, idx);
+      buffer = buffer.slice(idx + 2);
+      waiters.shift().resolve(line);
+    }
+    if (failure) {
+      while (waiters.length) waiters.shift().reject(failure);
+    }
+  };
+
+  const onData = (chunk) => { buffer += chunk.toString('utf8'); flush(); };
+  const onError = (err) => { failure = failure || err; flush(); };
+  const onClose = () => { failure = failure || new Error('اتصال SMTP بسته شد.'); flush(); };
+  socket.on('data', onData);
+  socket.on('error', onError);
+  socket.on('close', onClose);
+
+  const readLine = () => {
+    if (failure) return Promise.reject(failure);
+    return new Promise((resolve, reject) => {
+      waiters.push({ resolve, reject });
+      flush();
+    });
+  };
+
+  const readReply = async () => {
+    const lines = [];
+    for (;;) {
+      const line = await readLine();
+      lines.push(line);
+      if (line.length < 4 || line[3] === ' ') break;
+    }
+    const last = lines[lines.length - 1] || '';
+    return { code: Number(last.slice(0, 3)) || 0, text: lines.join('\n') };
+  };
+
+  const send = (line) => socket.write(`${line}\r\n`);
+
+  const detach = () => {
+    socket.removeListener('data', onData);
+    socket.removeListener('error', onError);
+    socket.removeListener('close', onClose);
+  };
+
+  return { readReply, send, detach };
+}
+
+function connectSmtp() {
+  return new Promise((resolve, reject) => {
+    const onError = (err) => reject(err);
+    const socket = SMTP_SECURE
+      ? tls.connect({ host: SMTP_HOST, port: SMTP_PORT, servername: SMTP_HOST }, () => {
+          socket.removeListener('error', onError);
+          resolve(socket);
+        })
+      : net.connect({ host: SMTP_HOST, port: SMTP_PORT }, () => {
+          socket.removeListener('error', onError);
+          resolve(socket);
+        });
+    socket.once('error', onError);
+    socket.setTimeout(15000, () => socket.destroy(new Error('زمان ارسال ایمیل تمام شد.')));
+  });
+}
+
+function startTls(socket) {
+  return new Promise((resolve, reject) => {
+    const onError = (err) => reject(err);
+    const secure = tls.connect({ socket, servername: SMTP_HOST }, () => {
+      secure.removeListener('error', onError);
+      resolve(secure);
+    });
+    secure.once('error', onError);
+    secure.setTimeout(15000, () => secure.destroy(new Error('زمان ارسال ایمیل تمام شد.')));
+  });
+}
+
+function mailboxOf(value) {
+  const match = String(value).match(/<([^>]+)>/);
+  return (match ? match[1] : String(value)).trim();
+}
+
+function formatFromHeader(value) {
+  const match = String(value).match(/^(.*)<([^>]+)>$/);
+  if (!match) return `<${String(value).trim()}>`;
+  const name = match[1].trim().replace(/^"|"$/g, '');
+  const mailbox = match[2].trim();
+  if (!name) return `<${mailbox}>`;
+  return `=?UTF-8?B?${Buffer.from(name, 'utf8').toString('base64')}?= <${mailbox}>`;
+}
+
+function buildMailMessage({ to, subject, text }) {
+  const body = Buffer.from(String(text), 'utf8')
+    .toString('base64')
+    .replace(/(.{76})/g, '$1\r\n');
+  return [
+    `From: ${formatFromHeader(MAIL_FROM)}`,
+    `To: <${to}>`,
+    `Subject: =?UTF-8?B?${Buffer.from(String(subject), 'utf8').toString('base64')}?=`,
+    `Date: ${new Date().toUTCString()}`,
+    `Message-ID: <${crypto.randomUUID()}@atre-shalizar.ir>`,
+    'MIME-Version: 1.0',
+    'Content-Type: text/plain; charset=UTF-8',
+    'Content-Transfer-Encoding: base64',
+    '',
+    body,
+  ].join('\r\n');
+}
+
+async function sendMail({ to, subject, text }) {
+  if (!MAIL_CONFIGURED) throw new Error('سرویس ایمیل تنظیم نشده است');
+  let socket = await connectSmtp();
+  let dialog = smtpDialogue(socket);
+  try {
+    let reply = await dialog.readReply();
+    if (reply.code !== 220) throw new Error(`SMTP greeting ${reply.code}`);
+
+    dialog.send(`EHLO ${SMTP_HELO}`);
+    reply = await dialog.readReply();
+    if (reply.code !== 250) throw new Error(`SMTP EHLO ${reply.code}`);
+
+    if (!SMTP_SECURE && /STARTTLS/i.test(reply.text)) {
+      dialog.send('STARTTLS');
+      reply = await dialog.readReply();
+      if (reply.code !== 220) throw new Error(`SMTP STARTTLS ${reply.code}`);
+      dialog.detach();
+      socket = await startTls(socket);
+      dialog = smtpDialogue(socket);
+      dialog.send(`EHLO ${SMTP_HELO}`);
+      reply = await dialog.readReply();
+      if (reply.code !== 250) throw new Error(`SMTP EHLO ${reply.code}`);
+    }
+
+    if (SMTP_USER && SMTP_PASS) {
+      dialog.send('AUTH LOGIN');
+      reply = await dialog.readReply();
+      if (reply.code !== 334) throw new Error(`SMTP AUTH ${reply.code}`);
+      dialog.send(Buffer.from(SMTP_USER, 'utf8').toString('base64'));
+      reply = await dialog.readReply();
+      if (reply.code !== 334) throw new Error(`SMTP AUTH user ${reply.code}`);
+      dialog.send(Buffer.from(SMTP_PASS, 'utf8').toString('base64'));
+      reply = await dialog.readReply();
+      if (reply.code !== 235) throw new Error(`SMTP AUTH pass ${reply.code}`);
+    }
+
+    dialog.send(`MAIL FROM:<${mailboxOf(MAIL_FROM)}>`);
+    reply = await dialog.readReply();
+    if (reply.code !== 250) throw new Error(`SMTP MAIL FROM ${reply.code}`);
+
+    dialog.send(`RCPT TO:<${to}>`);
+    reply = await dialog.readReply();
+    if (reply.code !== 250 && reply.code !== 251) throw new Error(`SMTP RCPT ${reply.code}`);
+
+    dialog.send('DATA');
+    reply = await dialog.readReply();
+    if (reply.code !== 354) throw new Error(`SMTP DATA ${reply.code}`);
+
+    dialog.send(buildMailMessage({ to, subject, text }));
+    dialog.send('.');
+    reply = await dialog.readReply();
+    if (reply.code !== 250) throw new Error(`SMTP send ${reply.code}`);
+
+    dialog.send('QUIT');
+  } finally {
+    dialog.detach();
+    socket.destroy();
+  }
+}
+
+async function sendOtpEmail(email, code) {
+  if (MAIL_PROVIDER === 'console' && MAIL_CONSOLE_ALLOWED) {
+    console.log(`[MAIL:console] to=${email} code=${code}`);
+    return;
+  }
+  if (MAIL_CONFIGURED) {
+    await sendMail({
+      to: email,
+      subject: 'کد ورود به عطر شالیزار',
+      text:
+        `کد ورود شما به عطر شالیزار: ${code}\n` +
+        'این کد ۱۰ دقیقه اعتبار دارد. اگر شما درخواست نداده‌اید، این ایمیل را نادیده بگیرید.',
+    });
+    return;
+  }
+  throw new Error('سرویس ایمیل تنظیم نشده است');
+}
+
 function basicAuth(req, res, next) {
   if (isPublicApi(req)) return next();
   if (!ADMIN_PASS) return next(); // فقط اجرای لوکال (روی سرور در بالا بلاک شده)
@@ -401,6 +823,7 @@ app.use((req, res, next) => {
 
 app.use(
   cors({
+    credentials: true,
     origin(origin, cb) {
       // درخواست‌های بدون Origin (curl/سرور) و دامنه‌های مجاز عبور می‌کنند.
       if (!origin || ALLOWED_ORIGINS.includes(origin)) return cb(null, true);
@@ -777,7 +1200,7 @@ app.post('/api/git/publish', async (req, res) => {
 
 
 // ---------- داده سفارشات ----------
-const ORDERS_FILE = path.join(ROOT, 'panel', 'data', 'orders.json');
+const ORDERS_FILE = path.join(DATA_DIR, 'orders.json');
 const ORDERS_DIR = path.dirname(ORDERS_FILE);
 if (!fs.existsSync(ORDERS_DIR)) fs.mkdirSync(ORDERS_DIR, { recursive: true });
 
@@ -1465,6 +1888,188 @@ app.post('/api/orders/:id/fulfillment', async (req, res) => {
   } catch (e) {
     return res.status(500).json({ ok: false, error: e.message });
   }
+});
+
+// ---- ورود مشتری با کد یکبارمصرف ایمیل ----
+const OTP_TTL_MS = 10 * 60 * 1000;
+const OTP_MAX_ATTEMPTS = 5;
+const OTP_RESEND_MS = 60 * 1000;
+const OTP_MAX_PER_DAY = 10;
+
+function trustedOrigin(req, res, next) {
+  const origin = String(req.get('origin') || '');
+  if (!origin || ALLOWED_ORIGINS.includes(origin)) return next();
+  return res.status(403).json({ ok: false, error: 'درخواست از مبدأ نامعتبر است.' });
+}
+
+function jsonBodyOnly(req, res, next) {
+  if (!req.is('application/json')) {
+    return res.status(415).json({ ok: false, error: 'بدنهٔ درخواست باید JSON باشد.' });
+  }
+  return next();
+}
+
+const authIpLimit = rateLimit({ windowMs: 10 * 60 * 1000, max: 15 });
+
+app.get('/api/auth/status', (_req, res) => {
+  res.json({
+    ok: true,
+    enabled: MAIL_CONFIGURED,
+    provider: MAIL_CONFIGURED ? MAIL_PROVIDER_LABEL : null,
+    mailConfigured: MAIL_CONFIGURED,
+  });
+});
+
+app.post('/api/auth/request-otp', authIpLimit, trustedOrigin, jsonBodyOnly, async (req, res) => {
+  try {
+    const email = normalizeEmail((req.body || {}).email);
+    if (!isValidEmail(email)) {
+      return res.status(400).json({ ok: false, error: 'ایمیل معتبر نیست.' });
+    }
+    if (!MAIL_CONFIGURED) {
+      return res.status(503).json({ ok: false, error: 'ورود ایمیلی هنوز فعال نشده است.' });
+    }
+
+    const now = Date.now();
+    const today = new Date(now).toISOString().slice(0, 10);
+    const existing = readJsonFile(OTP_FILE, {})[email];
+    if (existing && existing.sent_at && now - Date.parse(existing.sent_at) < OTP_RESEND_MS) {
+      return res.status(429).json({ ok: false, error: 'کد قبلی همین الان ارسال شده؛ کمی بعد دوباره تلاش کنید.' });
+    }
+    if (existing && existing.day === today && Number(existing.day_count || 0) >= OTP_MAX_PER_DAY) {
+      return res.status(429).json({ ok: false, error: 'تعداد درخواست کد امروز زیاد بود؛ فردا دوباره تلاش کنید.' });
+    }
+
+    const code = String(crypto.randomInt(100000, 1000000));
+    const record = {
+      code_hash: hashOtp(email, code),
+      expires_at: new Date(now + OTP_TTL_MS).toISOString(),
+      attempts: 0,
+      sent_at: new Date(now).toISOString(),
+      day: today,
+      day_count: (existing && existing.day === today ? Number(existing.day_count || 0) : 0) + 1,
+    };
+
+    await updateJsonFile(OTP_FILE, {}, (store) => {
+      for (const [key, value] of Object.entries(store)) {
+        if (!value || Date.parse(value.expires_at) <= now) delete store[key];
+      }
+      store[email] = record;
+    });
+
+    try {
+      await sendOtpEmail(email, code);
+    } catch (e) {
+      await updateJsonFile(OTP_FILE, {}, (store) => { delete store[email]; });
+      return res.status(502).json({ ok: false, error: 'ارسال ایمیل ناموفق بود؛ دوباره تلاش کنید.' });
+    }
+
+    return res.json({
+      ok: true,
+      expires_in: Math.floor(OTP_TTL_MS / 1000),
+      resend_in: Math.floor(OTP_RESEND_MS / 1000),
+    });
+  } catch (e) {
+    return res.status(500).json({ ok: false, error: 'خطا در ارسال کد ورود.' });
+  }
+});
+
+app.post('/api/auth/verify-otp', trustedOrigin, jsonBodyOnly, async (req, res) => {
+  try {
+    const email = normalizeEmail((req.body || {}).email);
+    const code = String((req.body || {}).code || '').replace(/\D/g, '').slice(0, 6);
+    if (!isValidEmail(email) || code.length !== 6) {
+      return res.status(400).json({ ok: false, error: 'کد ورود نامعتبر یا منقضی شده است.' });
+    }
+
+    const store = readJsonFile(OTP_FILE, {});
+    const record = store[email];
+    if (!record || Date.parse(record.expires_at) <= Date.now()) {
+      return res.status(400).json({ ok: false, error: 'کد ورود نامعتبر یا منقضی شده است.' });
+    }
+    if (Number(record.attempts || 0) >= OTP_MAX_ATTEMPTS) {
+      await updateJsonFile(OTP_FILE, {}, (s) => { delete s[email]; });
+      return res.status(429).json({ ok: false, error: 'تعداد تلاش زیاد بود؛ کد تازه بگیرید.' });
+    }
+
+    await updateJsonFile(OTP_FILE, {}, (s) => {
+      if (s[email]) s[email].attempts = Number(s[email].attempts || 0) + 1;
+    });
+
+    if (!safeEqual(record.code_hash, hashOtp(email, code))) {
+      return res.status(400).json({ ok: false, error: 'کد ورود نامعتبر یا منقضی شده است.' });
+    }
+
+    await updateJsonFile(OTP_FILE, {}, (s) => { delete s[email]; });
+
+    const nowIso = new Date().toISOString();
+    const user = await updateJsonFile(USERS_FILE, [], (users) => {
+      let found = users.find((u) => u.email === email);
+      if (found) {
+        found.last_login_at = nowIso;
+        found.email_verified_at = found.email_verified_at || nowIso;
+        return found;
+      }
+      const newest = readJsonOrders()
+        .filter((o) => normalizeEmail((o.customer || {}).email) === email)
+        .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')))[0];
+      found = {
+        id: crypto.randomUUID(),
+        email,
+        email_verified_at: nowIso,
+        name: cleanText((newest && newest.customer && newest.customer.name) || '', 100),
+        created_at: nowIso,
+        last_login_at: nowIso,
+        default_address_id: null,
+        addresses: [],
+        claimed_orders: [],
+      };
+      users.push(found);
+      return found;
+    });
+
+    const token = await createSession(user.id);
+    setSessionCookie(res, token);
+    return res.json({ ok: true, user: { id: user.id, email: user.email, name: displayNameFor(user) } });
+  } catch (e) {
+    return res.status(500).json({ ok: false, error: 'خطا در تایید کد ورود.' });
+  }
+});
+
+app.post('/api/auth/logout', trustedOrigin, async (req, res) => {
+  try {
+    const token = parseCookies(req)[AUTH_COOKIE_NAME];
+    if (token) {
+      const hash = sha256Hex(token);
+      await updateJsonFile(SESSIONS_FILE, [], (sessions) => {
+        const index = sessions.findIndex((s) => s.token_hash === hash);
+        if (index >= 0) sessions.splice(index, 1);
+      });
+    }
+    clearSessionCookie(res);
+    return res.json({ ok: true });
+  } catch (e) {
+    return res.status(500).json({ ok: false, error: 'خطا در خروج.' });
+  }
+});
+
+app.get('/api/auth/me', requireCustomer, (req, res) => {
+  const orders = visibleOrdersFor(req.customer).filter((o) =>
+    ['paid', 'pending'].includes(o.status),
+  );
+  return res.json({
+    ok: true,
+    user: {
+      id: req.customer.id,
+      email: req.customer.email,
+      email_masked: maskEmail(req.customer.email),
+      name: displayNameFor(req.customer),
+      default_address_id: req.customer.default_address_id || null,
+      addresses: Array.isArray(req.customer.addresses) ? req.customer.addresses : [],
+      claimed_orders: Array.isArray(req.customer.claimed_orders) ? req.customer.claimed_orders : [],
+    },
+    orders_count: orders.length,
+  });
 });
 
 // ---- وضعیت کانال‌های اطلاع‌رسانی ----
