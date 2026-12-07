@@ -124,7 +124,13 @@ const ProductDetail = () => {
   const [error, setError] = useState(null);
   const [selectedWeight, setSelectedWeight] = useState(0);
   const [quantity, setQuantity] = useState(1);
+  const [activeImage, setActiveImage] = useState<string | null>(null);
   const { addItem, isInCart, getCartItemQuantity } = useCart();
+
+  // با عوض شدن محصول، عکس انتخاب‌شده گالری را ریست کن
+  useEffect(() => {
+    setActiveImage(null);
+  }, [slug]);
 
   useEffect(() => {
     if (!slug) {
@@ -269,6 +275,10 @@ const ProductDetail = () => {
   const discount = product.original_price
     ? Math.round(((product.original_price - product.price) / product.original_price) * 100)
     : 0;
+  const galleryImages: string[] = Array.from(
+    new Set([product.image_url, ...(Array.isArray(product.gallery_images) ? product.gallery_images : [])]),
+  ).filter(Boolean);
+  const displayedImage = activeImage || product.image_url || "/placeholder.svg";
 
   const handleAddToCart = () => {
     if (!product) return;
@@ -328,7 +338,7 @@ const ProductDetail = () => {
               <div className="space-y-4">
                 <div className="relative aspect-square rounded-lg overflow-hidden bg-muted">
                   <img
-                    src={product.image_url || '/placeholder.svg'}
+                    src={displayedImage}
                     alt={`${product.name} – ${product.category_name} اصل ${product.origin} – عطر شالیزار`}
                     className="w-full h-full object-cover"
                     onError={(e) => {
@@ -342,6 +352,36 @@ const ProductDetail = () => {
                     </Badge>
                   )}
                 </div>
+                {galleryImages.length > 1 && (
+                  <div className="flex flex-wrap gap-3" role="list" aria-label="تصاویر محصول">
+                    {galleryImages.map((image, index) => (
+                      <button
+                        key={image}
+                        type="button"
+                        role="listitem"
+                        onClick={() => setActiveImage(image)}
+                        aria-label={`تصویر ${index + 1} ${product.name}`}
+                        aria-pressed={displayedImage === image}
+                        className={`relative aspect-square w-20 overflow-hidden rounded-md border-2 bg-muted transition-colors ${
+                          displayedImage === image
+                            ? "border-primary"
+                            : "border-transparent hover:border-primary/40"
+                        }`}
+                      >
+                        <img
+                          src={image}
+                          alt={`${product.name} – تصویر ${index + 1}`}
+                          className="h-full w-full object-cover"
+                          loading="lazy"
+                          onError={(e) => {
+                            const target = e.target as HTMLImageElement;
+                            target.src = '/placeholder.svg';
+                          }}
+                        />
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
 
               {/* Product Info */}

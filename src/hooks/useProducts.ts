@@ -52,7 +52,7 @@ export const toProductRow = (p: (typeof localProducts)[number]): Product => ({
   rating: p.rating || 0,
   review_count: p.reviewCount || 0,
   in_stock: p.inStock !== undefined ? p.inStock : true,
-  gallery_images: [],
+  gallery_images: p.gallery || [],
   is_featured: false,
   meta_title: p.metaTitle ?? null,
   meta_description: p.metaDescription ?? null,

@@ -11,6 +11,8 @@ export interface Product {
   price: number;
   originalPrice?: number | null;
   image: string;
+  /** عکس‌های فرعی گالری (عکس اصلی در image است) */
+  gallery?: string[];
   description: string;
   longDescription: string;
   origin: string;
