@@ -1,13 +1,13 @@
 [
   {
     "id": "2",
-    "name": "برنج هاشمی معطر",
+    "name": "برنج هاشمی",
     "slug": "berenj-hashemi-moattar",
     "category": "hashemi",
     "price": 530000,
     "originalPrice": null,
     "image": "/assets/products/gallery/berenj-hashemi-moattar.webp",
-    "gallery": ["/rice-hashemi.jpg"],
+    "gallery": ["/assets/products/gallery/berenj-hashemi-moattar2.webp"],
     "description": "برنج هاشمی معطر با رایحه دلنشین و کیفیت استثنایی",
     "longDescription": "برنج هاشمی یکی از مرغوب‌ترین انواع برنج ایرانی است که با عطر خاص و دانه‌های بلند خود شناخته می‌شود. این برنج برای مهمانی‌ها و مجالس خاص بسیار مناسب است.",
     "origin": "گیلان - لاهیجان",
