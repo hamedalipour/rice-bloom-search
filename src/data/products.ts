@@ -37,6 +37,7 @@ export const categories = [
   { name: "چای چوب", slug: "chai-chob" },
   { name: "دمنوش", slug: "damnoosh" },
   { name: "بادام آستانه", slug: "badam" },
+  { name: "گردو", slug: "gerdoo" },
 ];
 
 export const categoryName = (slug: string): string =>
