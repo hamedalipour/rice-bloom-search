@@ -148,7 +148,7 @@
     "name": "بادام آستانه",
     "slug": "badam-astane",
     "category": "badam",
-    "price": 950000,
+    "price": 1200000,
     "originalPrice": null,
     "image": "/assets/products/gallery/badam-astane.webp",
     "gallery": ["/assets/products/1791570387524-307e9f.jpg"],
@@ -165,15 +165,15 @@
     "weights": [
       {
         "value": "نیم کیلو",
-        "price": 475000
+        "price": 600000
       },
       {
         "value": "۱ کیلو",
-        "price": 950000
+        "price": 1200000
       },
       {
         "value": "۲ کیلو",
-        "price": 1900000
+        "price": 2400000
       }
     ],
     "rating": 4.8,
