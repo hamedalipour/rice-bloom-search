@@ -14,7 +14,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
-import { Star, ShoppingCart, CheckCircle2, Truck, Shield, ArrowRight } from "lucide-react";
+import { Star, ShoppingCart, CheckCircle2, Shield, ArrowRight } from "lucide-react";
 import { toast } from "sonner";
 import ProductCard from "@/components/ProductCard";
 import {
@@ -563,15 +563,7 @@ const ProductDetail = () => {
                 </Button>
 
                 {/* Features */}
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                  <div className="flex items-center gap-3 p-4 border border-border rounded-lg">
-                    <Truck className="h-6 w-6 text-primary" />
-                    <div>
-                      <p className="font-semibold text-foreground">ارسال رایگان</p>
-                      <p className="text-sm text-muted-foreground">برای خرید بالای ۲۰۰ هزار تومان</p>
-                    </div>
-                  </div>
-                  
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div className="flex items-center gap-3 p-4 border border-border rounded-lg">
                     <Shield className="h-6 w-6 text-primary" />
                     <div>

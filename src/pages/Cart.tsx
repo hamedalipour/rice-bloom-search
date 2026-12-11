@@ -161,7 +161,7 @@ const Cart = () => {
                     </div>
                     <div className="flex justify-between text-lg">
                       <span>هزینه ارسال:</span>
-                      <span className="text-green-600 font-semibold">رایگان</span>
+                      <span className="text-sm text-muted-foreground">در مرحلهٔ پرداخت</span>
                     </div>
                     <hr className="my-4 border-2" />
                     <div className="flex justify-between text-2xl font-bold bg-primary/10 p-4 rounded-lg">
