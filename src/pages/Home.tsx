@@ -154,7 +154,7 @@ const Home = () => {
                 <Link to="/blog/chai-chob-chist-tafavot-ba-chai-siah/" className="font-semibold text-primary underline decoration-primary/30 underline-offset-4 hover:decoration-primary">
                   چای چوب (ساقه‌دار)
                 </Link>{" "}
-                را بدون واسطه از شالیزارها و باغ‌های گیلان و مازندران تأمین می‌کنیم؛
+                را بدون واسطه از شالیزارها و باغ‌های گیلان تأمین می‌کنیم؛
                 قیمت روز، بسته‌بندی مطمئن و ارسال سریع به سراسر ایران.
               </p>
               <div className="flex flex-wrap gap-3 sm:gap-4">
