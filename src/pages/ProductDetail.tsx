@@ -568,7 +568,6 @@ const ProductDetail = () => {
                     <Shield className="h-6 w-6 text-primary" />
                     <div>
                       <p className="font-semibold text-foreground">ضمانت کیفیت</p>
-                      <p className="text-sm text-muted-foreground">ضمانت بازگشت ۷ روزه</p>
                     </div>
                   </div>
                   
