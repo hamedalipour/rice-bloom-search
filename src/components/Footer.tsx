@@ -134,8 +134,8 @@ const Footer = () => {
               </li>
               <li className="flex items-center gap-2 text-muted-foreground text-sm">
                 <Mail className="h-4 w-4 text-primary" />
-                <a href="mailto:hamedalipour38@gmail.com" className="hover:text-primary transition-colors">
-                  hamedalipour38@gmail.com
+                <a href="mailto:atreshlizar.rice@gmail.com" className="hover:text-primary transition-colors">
+                  atreshlizar.rice@gmail.com
                 </a>
               </li>
               <li className="flex items-start gap-2 text-muted-foreground text-sm">

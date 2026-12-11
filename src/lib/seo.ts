@@ -12,7 +12,7 @@ export const SITE = {
   description:
     "فروشگاه اینترنتی عطر شالیزار – خرید آنلاین برنج ایرانی اصل (هاشمی معطر، طارم، فجر و شیرودی) و چای لاهیجان (سیاه، بهاره و چوب) مستقیماً از شالیزارها و باغ‌های شمال کشور با قیمت روز و ارسال سریع به سراسر ایران.",
   phone: "+989934511321",
-  email: "hamedalipour38@gmail.com",
+  email: "atreshlizar.rice@gmail.com",
   logo: "/favicon.png",
   ogImage: "/og-image.jpg",
   address: {
