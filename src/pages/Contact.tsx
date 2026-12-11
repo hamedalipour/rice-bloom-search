@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Phone, Mail, MapPin, Send } from "lucide-react";
+import { API_BASE } from "@/lib/zarinpal";
 import { toast } from "sonner";
 
 const Contact = () => {
@@ -33,27 +34,55 @@ const Contact = () => {
     phone: "",
     message: "",
   });
+  const [sending, setSending] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    
-    // Simple validation
-    if (!formData.name || !formData.email || !formData.message) {
+    if (sending) return;
+
+    const payload = {
+      name: formData.name.trim(),
+      email: formData.email.trim(),
+      phone: formData.phone.trim(),
+      message: formData.message.trim(),
+    };
+
+    if (!payload.name || !payload.email || !payload.message) {
       toast.error("لطفاً تمام فیلدهای الزامی را پر کنید");
       return;
     }
 
-    toast.success("پیام شما با موفقیت ارسال شد", {
-      description: "به زودی با شما تماس خواهیم گرفت",
-    });
+    setSending(true);
+    try {
+      const res = await fetch(`${API_BASE}/api/contact`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json().catch(() => ({}));
 
-    // Reset form
-    setFormData({
-      name: "",
-      email: "",
-      phone: "",
-      message: "",
-    });
+      if (!res.ok || data?.ok === false) {
+        toast.error("پیام ارسال نشد", {
+          description:
+            data?.error ||
+            "ارتباط با سرور برقرار نشد؛ لطفاً دوباره تلاش کنید یا تلفنی تماس بگیرید.",
+        });
+        return;
+      }
+
+      toast.success("پیام شما با موفقیت ارسال شد", {
+        description: "به زودی با شما تماس خواهیم گرفت",
+      });
+
+      setFormData({ name: "", email: "", phone: "", message: "" });
+    } catch {
+      toast.error("پیام ارسال نشد", {
+        description:
+          "اتصال اینترنت را بررسی کنید یا تلفنی با فروشگاه تماس بگیرید.",
+      });
+    } finally {
+      setSending(false);
+    }
   };
 
   return (
@@ -218,9 +247,14 @@ const Contact = () => {
                         />
                       </div>
 
-                      <Button type="submit" size="lg" className="w-full gap-2">
-                        <Send className="h-5 w-5" />
-                        ارسال پیام
+                      <Button
+                        type="submit"
+                        size="lg"
+                        className="w-full gap-2"
+                        disabled={sending}
+                      >
+                        <Send className={`h-5 w-5 ${sending ? "animate-pulse" : ""}`} />
+                        {sending ? "در حال ارسال..." : "ارسال پیام"}
                       </Button>
                     </form>
                   </CardContent>

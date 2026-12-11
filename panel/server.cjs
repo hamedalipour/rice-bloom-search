@@ -188,6 +188,9 @@ const TELEGRAM_BOT_TOKEN = (process.env.TELEGRAM_BOT_TOKEN || '').trim();
 const TELEGRAM_CHAT_ID = (process.env.TELEGRAM_CHAT_ID || '').trim();
 const BALE_BOT_TOKEN = (process.env.BALE_BOT_TOKEN || '').trim();
 const BALE_CHAT_ID = (process.env.BALE_CHAT_ID || '').trim();
+const BALE_API_BASE = (process.env.BALE_API_BASE || 'https://tapi.bale.ai')
+  .trim()
+  .replace(/\/+$/, '');
 const ORDER_WEBHOOK_URL = (process.env.ORDER_WEBHOOK_URL || '').trim();
 
 function notifyChannels() {
@@ -344,7 +347,7 @@ async function notifyPaidOrder(order) {
   if (BALE_BOT_TOKEN && BALE_CHAT_ID) {
     try {
       const r = await postJson(
-        `https://tapi.bale.ai/bot${BALE_BOT_TOKEN}/sendMessage`,
+        `${BALE_API_BASE}/bot${BALE_BOT_TOKEN}/sendMessage`,
         { chat_id: BALE_CHAT_ID, text },
       );
       results.push({ channel: 'bale', ...r });
@@ -383,6 +386,7 @@ app.set('trust proxy', BEHIND_PASSENGER ? 1 : false);
 function isPublicApi(req) {
   return (
     req.path === '/api/health' ||
+    req.path === '/api/contact' ||
     req.path === '/api/orders/track' ||
     req.path.startsWith('/api/payment/') ||
     req.path.startsWith('/api/auth/') ||
@@ -442,6 +446,14 @@ const trackRateLimit = rateLimit({
   windowMs: 10 * 60 * 1000,
   max: 60,
   message: 'تعداد جستجو زیاد بود؛ چند دقیقه بعد دوباره تلاش کنید.',
+});
+
+// فرم تماس عمومی است؛ سقف پایین تا از اسپم در گروه بله جلوگیری شود.
+const contactRateLimit = rateLimit({
+  name: 'contact',
+  windowMs: 10 * 60 * 1000,
+  max: 5,
+  message: 'تعداد پیام‌های ارسالی زیاد بود؛ چند دقیقه بعد دوباره تلاش کنید.',
 });
 
 function safeEqual(a, b) {
@@ -2381,6 +2393,89 @@ app.post(
 app.get('/api/notify/status', (_req, res) => {
   res.json({ ok: true, channels: notifyChannels() });
 });
+
+// ---- فرم تماس سایت: پیام مشتری به گروه بله ----
+function buildContactMessage({ name, email, phone, message }) {
+  const lines = ['📩 پیام جدید از فرم تماس', '', `👤 نام: ${name}`];
+  if (phone) lines.push(`📞 تماس: ${phone}`);
+  if (email) lines.push(`✉️ ایمیل: ${email}`);
+  lines.push('', '💬 متن پیام:', message);
+  lines.push('', `🕒 ${faDateTime(new Date().toISOString())}`);
+
+  const text = lines.join('\n');
+  return text.length > 3900 ? `${text.slice(0, 3900)}…` : text;
+}
+
+app.post(
+  '/api/contact',
+  contactRateLimit,
+  trustedOrigin,
+  jsonBodyOnly,
+  async (req, res) => {
+    const body = req.body || {};
+    const name = cleanText(body.name, 80);
+    const message = cleanText(body.message, 4000);
+    const email = normalizeEmail(body.email);
+    const rawPhone = cleanText(body.phone, 30);
+    const phone = rawPhone ? normalizeMobile(rawPhone) : '';
+
+    if (name.length < 2) {
+      return res
+        .status(400)
+        .json({ ok: false, error: 'نام را کامل وارد کنید.', fields: { name: 'نام را کامل وارد کنید.' } });
+    }
+    if (message.length < 5) {
+      return res.status(400).json({
+        ok: false,
+        error: 'متن پیام را بنویسید.',
+        fields: { message: 'متن پیام را بنویسید.' },
+      });
+    }
+    if (email && !isValidEmail(email)) {
+      return res.status(400).json({
+        ok: false,
+        error: 'ایمیل معتبر نیست.',
+        fields: { email: 'ایمیل معتبر نیست.' },
+      });
+    }
+    if (phone && !/^09\d{9}$/.test(phone)) {
+      return res.status(400).json({
+        ok: false,
+        error: 'شماره تماس معتبر نیست.',
+        fields: { phone: 'شماره تماس معتبر نیست.' },
+      });
+    }
+
+    if (!BALE_BOT_TOKEN || !BALE_CHAT_ID) {
+      return res.status(503).json({
+        ok: false,
+        error: 'ارسال پیام موقتاً ممکن نیست؛ لطفاً با تلفن فروشگاه تماس بگیرید.',
+      });
+    }
+
+    const text = buildContactMessage({ name, email, phone, message });
+    try {
+      const r = await postJson(`${BALE_API_BASE}/bot${BALE_BOT_TOKEN}/sendMessage`, {
+        chat_id: BALE_CHAT_ID,
+        text,
+      });
+      if (!r.ok) {
+        console.error(`ارسال پیام فرم تماس به بله ناموفق بود (${r.status}).`);
+        return res.status(502).json({
+          ok: false,
+          error: 'ارسال پیام ناموفق بود؛ لطفاً دوباره تلاش کنید یا تلفنی تماس بگیرید.',
+        });
+      }
+      return res.json({ ok: true });
+    } catch (e) {
+      console.error('ارسال پیام فرم تماس به بله با خطا مواجه شد:', e.message);
+      return res.status(502).json({
+        ok: false,
+        error: 'ارسال پیام ناموفق بود؛ لطفاً دوباره تلاش کنید یا تلفنی تماس بگیرید.',
+      });
+    }
+  },
+);
 
 // ---- ارسال پیام آزمایشی به کانال‌های تنظیم‌شده ----
 app.post('/api/notify/test', async (_req, res) => {
