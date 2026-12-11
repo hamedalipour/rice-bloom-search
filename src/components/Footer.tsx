@@ -127,11 +127,16 @@ const Footer = () => {
             <ul className="space-y-3">
               <li className="flex items-center gap-2 text-muted-foreground text-sm">
                 <Phone className="h-4 w-4 text-primary" />
-                <span dir="ltr">09934511321 علیپور</span>
+                <span>عطر شالیزار</span>
+                <a href="tel:+989934511321" dir="ltr" className="hover:text-primary transition-colors">
+                  09934511321
+                </a>
               </li>
               <li className="flex items-center gap-2 text-muted-foreground text-sm">
                 <Mail className="h-4 w-4 text-primary" />
-                hamedalipour38@gmail.com
+                <a href="mailto:hamedalipour38@gmail.com" className="hover:text-primary transition-colors">
+                  hamedalipour38@gmail.com
+                </a>
               </li>
               <li className="flex items-start gap-2 text-muted-foreground text-sm">
                 <MapPin className="h-4 w-4 text-primary mt-1" />

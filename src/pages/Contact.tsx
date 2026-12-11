@@ -91,8 +91,12 @@ const Contact = () => {
                       </div>
                       <div>
                         <h3 className="font-bold mb-2 text-foreground">تلفن تماس</h3>
-                        <p className="text-muted-foreground" dir="ltr">09934511321</p>
-                        <p className="text-muted-foreground" dir="ltr">09221580764</p>
+                        <p className="text-muted-foreground">
+                          <a href="tel:+989934511321" dir="ltr" className="hover:text-primary transition-colors">09934511321</a>
+                        </p>
+                        <p className="text-muted-foreground">
+                          <a href="tel:+989221580764" dir="ltr" className="hover:text-primary transition-colors">09221580764</a>
+                        </p>
                       </div>
                     </div>
                   </CardContent>
@@ -106,7 +110,12 @@ const Contact = () => {
                       </div>
                       <div>
                         <h3 className="font-bold mb-2 text-foreground">ایمیل</h3>
-                        <p className="text-muted-foreground">hamedalipour38@gmail.com</p>
+                        <a
+                          href="mailto:hamedalipour38@gmail.com"
+                          className="text-muted-foreground hover:text-primary transition-colors"
+                        >
+                          hamedalipour38@gmail.com
+                        </a>
                       </div>
                     </div>
                   </CardContent>
