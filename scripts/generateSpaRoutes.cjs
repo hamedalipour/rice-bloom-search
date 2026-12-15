@@ -3,6 +3,7 @@
 // پوشه واقعی با index.html می‌سازیم و متای اختصاصی همان صفحه را تزریق می‌کنیم.
 const fs = require('fs');
 const path = require('path');
+const staticHtml = require('./static-html.cjs');
 
 const DIST = path.join(__dirname, '..', 'dist');
 const BASE_URL = 'https://atre-shalizar.ir';
@@ -164,7 +165,7 @@ const articleJsonLd = (b) => {
  * هم تزریق می‌شود تا پیش‌نمایش اشتراک‌گذاری لینک در تلگرام/واتساپ/اینستاگرام
  * عکس واقعی همان محصول/مقاله را نشان دهد، نه عکس عمومی سایت.
  */
-function writeRoute(route, { title, description, image, type = 'website', published, modified, jsonLd, noindex = false }) {
+function writeRoute(route, { title, description, image, type = 'website', published, modified, jsonLd, noindex = false, body = null }) {
   const safeTitle = String(title || SITE).replace(/</g, ' ');
   const safeDesc = String(description || '').replace(/"/g, '”').slice(0, 300);
   // GitHub Pages مسیر بدون اسلش را با 301 به مسیر اسلش‌دار هدایت می‌کند؛
@@ -232,11 +233,78 @@ function writeRoute(route, { title, description, image, type = 'website', publis
 
   const dir = path.join(DIST, route);
   fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, 'index.html'), html, 'utf8');
+  fs.writeFileSync(path.join(dir, 'index.html'), injectStaticBody(html, body), 'utf8');
+}
+
+/**
+ * تزریق نسخهٔ استاتیک بدنه در #root.
+ * React با createRoot محتوای #root را در اولین رندر پاک می‌کند، بنابراین
+ * این بلوک هم محتوای قابل‌خزش برای گوگل/بینگ/GPTBot است و هم چیزی که
+ * کاربر پیش از اجرای جاوااسکریپت می‌بیند (بدون صفحهٔ خالی).
+ */
+function injectStaticBody(html, body) {
+  let out = html;
+  if (!out.includes('id="prs-static-style"')) {
+    out = out.replace(
+      '</head>',
+      `    <style id="prs-static-style">${staticHtml.CSS}</style>\n  </head>`,
+    );
+  }
+  if (!body) return out;
+  // vite اسکریپت ماژول را به <head> منتقل می‌کند؛ پس مرز بلوک #root، تگ </body> است.
+  const rootRe = /<div id="root">[\s\S]*?<\/div>\s*<\/body>/;
+  if (!rootRe.test(out)) return out;
+  return out.replace(rootRe, `<div id="root">${body}</div>\n  </body>`);
 }
 
 const products = readJson('src/data/products.json');
 const blogPosts = readJson('src/data/blogPosts.json').filter((b) => b.published !== false);
+
+const productBySlug = (slug) => products.find((p) => p.slug === slug);
+
+/** مقالات مرتبط با یک محصول بر اساس گروه کالا (چای/برنج/بادام/گردو). */
+const postsForProduct = (product) => {
+  const group = product.category.startsWith('chai')
+    ? /چای|chai/
+    : product.category === 'hashemi'
+      ? /برنج|berenj/
+      : product.category === 'badam'
+        ? /بادام|badam/
+        : product.category === 'gerdoo'
+          ? /گردو|gerdoo/
+          : null;
+  if (!group) return [];
+  return blogPosts.filter((b) => group.test(`${b.slug} ${b.title}`)).slice(0, 3);
+};
+
+/** محصولات مرتبط با یک مقاله (برای CTA انتهای مطلب). */
+const productsForPost = (post) => {
+  const s = post.slug;
+  let slugs = [];
+  if (/chai-chob|chai-josh|dam-kardan/.test(s)) slugs = ['chai-sabz-barooti-gilan', 'chai-siah-lahijan-daraje-yek'];
+  else if (/chai-bahareh/.test(s)) slugs = ['chai-bahareh-momtaz-shomal', 'chai-siah-lahijan-daraje-yek'];
+  else if (/chai/.test(s)) slugs = ['chai-siah-lahijan-daraje-yek', 'chai-sabz-barooti-gilan'];
+  else if (/badam/.test(s)) slugs = ['badam-astane', 'badam-astane-daraje-yek'];
+  else if (/gerdoo/.test(s)) slugs = ['gerdoo-toyserkan', 'gerdoo-bedoon-post'];
+  else if (/berenj|tarom|hashemi/.test(s)) slugs = ['berenj-hashemi-moattar'];
+  return slugs.map(productBySlug).filter(Boolean);
+};
+
+/** مقالات هم‌گروه با یک مقاله. */
+const postsForPost = (post) =>
+  blogPosts
+    .filter((b) => b.slug !== post.slug)
+    .filter((b) => {
+      const group = post.slug.startsWith('chai')
+        ? 'chai'
+        : post.slug.includes('berenj') || post.slug.includes('tarom')
+          ? 'berenj'
+          : post.slug.startsWith('badam')
+            ? 'badam'
+            : 'gerdoo';
+      return b.slug.includes(group === 'chai' ? 'chai' : group === 'berenj' ? 'berenj' : group);
+    })
+    .slice(0, 4);
 
 // صفحات ثابت
 const HOME = { name: 'خانه', path: '/' };
@@ -246,21 +314,25 @@ writeRoute('/shop', {
   title: 'خرید برنج ایرانی و چای لاهیجان | فروشگاه آنلاین – ' + SITE,
   description: 'خرید آنلاین برنج هاشمی معطر، چای سیاه لاهیجان، چای بهاره و چای چوب شمال با قیمت روز، انتخاب وزن دلخواه و ارسال سریع به سراسر ایران از عطر شالیزار.',
   jsonLd: [breadcrumbJsonLd([HOME, SHOP_CRUMB])],
+  body: staticHtml.shop({ products }),
 });
 writeRoute('/blog', {
   title: 'وبلاگ برنج و چای ایرانی | آموزش پخت و راهنمای خرید – ' + SITE,
   description: 'مقالات آموزشی برنج و چای ایرانی؛ راهنمای پخت برنج دم‌کشیده، خرید برنج هاشمی معطر، چای بهاره و چای چوب اصل لاهیجان.',
   jsonLd: [breadcrumbJsonLd([HOME, { name: 'وبلاگ', path: '/blog' }])],
+  body: staticHtml.blogIndex({ posts: blogPosts }),
 });
 writeRoute('/about', {
   title: 'درباره عطر شالیزار | تأمین مستقیم برنج و چای شمال',
   description: 'آشنایی با فروشگاه عطر شالیزار؛ تأمین مستقیم برنج ایرانی و چای لاهیجان از شالیزارها و باغ‌های گیلان و مازندران بدون واسطه.',
   jsonLd: [breadcrumbJsonLd([HOME, { name: 'درباره ما', path: '/about' }])],
+  body: staticHtml.about(),
 });
 writeRoute('/contact', {
   title: 'تماس با عطر شالیزار | تلفن و آدرس فروشگاه در لاهیجان',
   description: 'راه‌های تماس با فروشگاه عطر شالیزار در لاهیجان گیلان برای سفارش تلفنی برنج و چای؛ تلفن ۰۹۹۳۴۵۱۱۳۲۱، پاسخگویی ۹ تا ۱۴ و ۱۷ تا ۲۲.',
   jsonLd: [breadcrumbJsonLd([HOME, { name: 'تماس با ما', path: '/contact' }])],
+  body: staticHtml.contact(),
 });
 
 // صفحات کاربردی (بدون ایندکس) — بدون این دو مسیر، بازدید مستقیم /cart/ و
@@ -307,6 +379,10 @@ const categoryPages = [
   },
 ];
 for (const c of categoryPages) {
+  const items = products.filter((p) => {
+    const cat = PRODUCT_CATEGORY[p.category];
+    return cat && cat.slug === c.slug;
+  });
   writeRoute(`/category/${c.slug}`, {
     title: c.title,
     description: c.description,
@@ -317,12 +393,16 @@ for (const c of categoryPages) {
         { name: c.name, path: `/category/${c.slug}` },
       ]),
     ],
+    body: staticHtml.category({ name: c.name, intro: c.description, products: items }),
   });
 }
 
 // صفحات محصول
 for (const p of products) {
   const productCategory = PRODUCT_CATEGORY[p.category];
+  const related = products
+    .filter((x) => x.category === p.category && x.slug !== p.slug)
+    .slice(0, 3);
   writeRoute(`/product/${p.slug}`, {
     title: p.metaTitle || `${p.name} | خرید آنلاین با قیمت روز – ${SITE}`,
     description: p.metaDescription || p.description || '',
@@ -340,6 +420,12 @@ for (const p of products) {
         { name: p.name, path: `/product/${p.slug}` },
       ]),
     ],
+    body: staticHtml.product({
+      item: p,
+      category: productCategory,
+      related,
+      posts: postsForProduct(p),
+    }),
   });
 }
 
@@ -360,8 +446,23 @@ for (const b of blogPosts) {
         { name: b.title, path: `/blog/${b.slug}` },
       ]),
     ],
+    body: staticHtml.blogPost({
+      post: b,
+      relatedPosts: postsForPost(b),
+      relatedProducts: productsForPost(b),
+    }),
   });
 }
+
+// صفحهٔ اصلی مسیر اختصاصی ندارد؛ همان dist/index.html است.
+// محتوای استاتیک خانه را روی همان پوسته تزریق می‌کنیم.
+const homePath = path.join(DIST, 'index.html');
+const homeShell = fs.readFileSync(homePath, 'utf8');
+fs.writeFileSync(
+  homePath,
+  injectStaticBody(homeShell, staticHtml.home({ products, posts: blogPosts })),
+  'utf8',
+);
 
 console.log(
   `✅ SPA routes generated: ${9 + categoryPages.length + products.length + blogPosts.length} pages ` +

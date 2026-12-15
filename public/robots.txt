@@ -16,5 +16,8 @@ Disallow: /cart
 Disallow: /checkout
 Disallow: /login
 Disallow: /profile
+Disallow: /track
+# پنل مدیریت روی Passenger اجرا می‌شود و برای خزنده ۴۰۱ برمی‌گرداند
+Disallow: /panel
 
 Sitemap: https://atre-shalizar.ir/sitemap.xml
