@@ -177,14 +177,14 @@ const Home = () => {
           <div className="container mx-auto px-4">
             <div className="text-center mb-12">
               <h2 className="text-3xl md:text-4xl font-bold mb-4 text-foreground">
-                انواع برنج و چای ایرانی
+                برنج، چای و خشکبار اصل
               </h2>
               <p className="text-muted-foreground text-lg">
                 محصول مورد علاقه خود را انتخاب کنید
               </p>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
               {[
                 {
                   name: "برنج ایرانی اصل",
@@ -201,6 +201,20 @@ const Home = () => {
                   alt: "خرید چای ایرانی اصل لاهیجان - عطر شالیزار",
                   // زوم روی کاسه چای تا متن‌ها و حاشیه‌های تبلیغاتی عکس از کادر خارج شوند
                   imgCls: "scale-[1.45] origin-[42%_56%] group-hover:scale-[1.55]",
+                },
+                {
+                  name: "بادام آستانه",
+                  desc: "اعلا و درجه یک، مغز پر و یکدست",
+                  image: "/assets/products/gallery/badam-astane.webp",
+                  to: "/category/badam/",
+                  alt: "خرید بادام آستانه اصل - عطر شالیزار",
+                },
+                {
+                  name: "گردوی تویسرکان",
+                  desc: "با پوست و مغز گردوی تازه",
+                  image: "/assets/products/gallery/gerdoo-toyserkan.jpg",
+                  to: "/category/gerdoo/",
+                  alt: "خرید گردوی تویسرکان و مغز گردو - عطر شالیزار",
                 },
               ].map((cat) => (
                 <Link key={cat.to} to={cat.to} className="group">

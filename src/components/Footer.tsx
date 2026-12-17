@@ -72,6 +72,16 @@ const Footer = () => {
                 </Link>
               </li>
               <li>
+                <Link to="/category/badam/" className="text-muted-foreground hover:text-primary transition-colors text-sm font-medium">
+                  بادام آستانه
+                </Link>
+              </li>
+              <li>
+                <Link to="/category/gerdoo/" className="text-muted-foreground hover:text-primary transition-colors text-sm font-medium">
+                  گردوی تویسرکان
+                </Link>
+              </li>
+              <li>
                 <Link to="/product/chai-siah-lahijan-daraje-yek/" className="text-muted-foreground hover:text-primary transition-colors text-sm">
                   چای سیاه لاهیجان درجه یک
                 </Link>

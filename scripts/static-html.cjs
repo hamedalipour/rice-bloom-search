@@ -125,6 +125,8 @@ const NAV = [
   { href: '/shop/', label: 'فروشگاه' },
   { href: '/category/berenj/', label: 'برنج' },
   { href: '/category/chai/', label: 'چای' },
+  { href: '/category/badam/', label: 'بادام' },
+  { href: '/category/gerdoo/', label: 'گردو' },
   { href: '/blog/', label: 'وبلاگ' },
   { href: '/about/', label: 'درباره ما' },
   { href: '/contact/', label: 'تماس' },
@@ -195,6 +197,8 @@ function home({ products, posts }) {
     <ul class="prs-list">
       <li><a href="/category/berenj/">برنج ایرانی</a> — طارم، هاشمی، فجر و شیرودی</li>
       <li><a href="/category/chai/">چای ایرانی</a> — چای سیاه لاهیجان، چای بهاره و چای چوب</li>
+      <li><a href="/category/badam/">بادام آستانه</a> — اعلا و درجه یک</li>
+      <li><a href="/category/gerdoo/">گردو</a> — گردوی تویسرکان با پوست و مغز گردو</li>
       <li><a href="/shop/">همهٔ محصولات فروشگاه</a></li>
     </ul>
     <h2>مقالات آموزشی</h2>
@@ -217,6 +221,8 @@ function shop({ products }) {
     <ul class="prs-list">
       <li><a href="/category/berenj/">برنج ایرانی</a></li>
       <li><a href="/category/chai/">چای ایرانی</a></li>
+      <li><a href="/category/badam/">بادام آستانه</a></li>
+      <li><a href="/category/gerdoo/">گردو</a></li>
     </ul>`;
   return layout({ title: 'فروشگاه برنج و چای ایرانی', body });
 }

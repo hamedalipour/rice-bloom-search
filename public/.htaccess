@@ -16,23 +16,26 @@ AddDefaultCharset UTF-8
   # ۱) /index.html نسخهٔ تکراری صفحهٔ اصلی است (اول از همه تا یک‌پرشی باشد)
   RewriteRule ^index\.html$ https://atre-shalizar.ir/ [L,R=301]
 
-  # ۲) اسلش پایانی روی پوشه‌های واقعی — مستقیماً روی https و در یک پرش.
+  # ۲) /category/ فهرست پوشه است و ۴۰۳ می‌داد؛ به فروشگاه هدایت می‌شود
+  RewriteRule ^category/?$ https://atre-shalizar.ir/shop/ [L,R=301]
+
+  # ۳) اسلش پایانی روی پوشه‌های واقعی — مستقیماً روی https و در یک پرش.
   #    قبلاً «http → https» و «بدون اسلش → اسلش» دو 301 جدا بودند و خزنده
   #    زنجیرهٔ دو مرحله‌ای می‌دید (منبع خطاهای Redirect در سرچ کنسول).
   RewriteCond %{REQUEST_URI} !/$
   RewriteCond %{REQUEST_FILENAME} -d
   RewriteRule ^ https://atre-shalizar.ir%{REQUEST_URI}/ [L,R=301,QSA]
 
-  # ۳) www → بدون www (همیشه https، در یک پرش)
+  # ۴) www → بدون www (همیشه https، در یک پرش)
   RewriteCond %{HTTP_HOST} ^www\. [NC]
   RewriteRule ^ https://atre-shalizar.ir%{REQUEST_URI} [L,R=301,QSA]
 
-  # ۴) انتقال اجباری به HTTPS (با احترام به پروکسی)
+  # ۵) انتقال اجباری به HTTPS (با احترام به پروکسی)
   RewriteCond %{HTTPS} !=on
   RewriteCond %{HTTP:X-Forwarded-Proto} !https [NC]
   RewriteRule ^ https://atre-shalizar.ir%{REQUEST_URI} [L,R=301,QSA]
 
-  # ۵) محصولات حذف‌شده در بازطراحی — به نزدیک‌ترین صفحهٔ زنده (نه ۴۰۴)
+  # ۶) محصولات حذف‌شده در بازطراحی — به نزدیک‌ترین صفحهٔ زنده (نه ۴۰۴)
   RewriteRule ^product/berenj-tarom-mahali-daraje-yek/?$ https://atre-shalizar.ir/category/berenj/ [L,R=301]
   RewriteRule ^product/berenj-fajr-gilan/?$ https://atre-shalizar.ir/category/berenj/ [L,R=301]
   RewriteRule ^product/berenj-shirudi-sonati/?$ https://atre-shalizar.ir/category/berenj/ [L,R=301]

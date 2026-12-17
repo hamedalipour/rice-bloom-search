@@ -20,6 +20,8 @@ const staticRoutes = [
 const categoryRoutes = [
   { path: '/category/berenj/', priority: '0.8', changefreq: 'weekly' },
   { path: '/category/chai/', priority: '0.8', changefreq: 'weekly' },
+  { path: '/category/badam/', priority: '0.7', changefreq: 'weekly' },
+  { path: '/category/gerdoo/', priority: '0.7', changefreq: 'weekly' },
 ];
 
 const isoDate = (d) => {

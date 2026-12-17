@@ -193,8 +193,8 @@ const CTA_BY_SLUG: Record<
   "badam-astane-chist-rahnemaye-kharid": {
     productSlug: "/product/badam-astane/",
     productLabel: "مشاهده قیمت و خرید بادام آستانه",
-    categorySlug: "/shop/",
-    categoryLabel: "همه محصولات فروشگاه",
+    categorySlug: "/category/badam/",
+    categoryLabel: "همه بادام‌های آستانه",
   },
 };
 
@@ -213,6 +213,8 @@ const renderMarkdownContent = (content: string) => {
   const lines = content.split("\n");
   const blocks: JSX.Element[] = [];
   let list: { ordered: boolean; items: string[] } | null = null;
+  // سرتیتر اول مقاله همان عنوان h1 صفحه است؛ تکرارش به‌صورت h2 لازم نیست.
+  let sawTitle = false;
 
   const inline = (text: string) =>
     text.split(/(\*\*[^*]+\*\*|\[[^\]]+\]\([^)\s]+\))/g).map((part, i) => {
@@ -262,7 +264,11 @@ const renderMarkdownContent = (content: string) => {
       blocks.push(<h3 key={idx}>{inline(line.slice(3))}</h3>);
     } else if (line.startsWith("# ")) {
       flushList(`list-${idx}`);
-      blocks.push(<h2 key={idx}>{inline(line.slice(2))}</h2>);
+      if (!sawTitle) {
+        sawTitle = true;
+      } else {
+        blocks.push(<h2 key={idx}>{inline(line.slice(2))}</h2>);
+      }
     } else if (/^[-*] /.test(line)) {
       if (!list || list.ordered) {
         flushList(`list-${idx}`);

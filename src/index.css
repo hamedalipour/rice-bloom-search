@@ -134,3 +134,16 @@ All colors MUST be HSL.
     text-align: left !important;
   }
 }
+
+/* --- محتوای مقاله: پلاگین typography نصب نیست، پس سرتیترها و لیست‌ها را دستی استایل می‌کنیم --- */
+.prose { direction: rtl; text-align: right; }
+.prose h2 { font-size: 1.45rem; font-weight: 700; line-height: 1.7; margin: 2.25rem 0 0.85rem; color: hsl(var(--foreground)); }
+.prose h3 { font-size: 1.15rem; font-weight: 700; line-height: 1.7; margin: 1.75rem 0 0.6rem; color: hsl(var(--foreground)); }
+.prose h4 { font-size: 1.05rem; font-weight: 700; margin: 1.25rem 0 0.5rem; }
+.prose p { margin: 0 0 1rem; }
+.prose ul, .prose ol { margin: 0 0 1.15rem; padding-inline-start: 1.6rem; }
+.prose ul { list-style: disc; }
+.prose ol { list-style: decimal; }
+.prose li { margin: 0.4rem 0; }
+.prose strong { font-weight: 700; }
+.prose a { color: hsl(var(--primary)); text-decoration: underline; text-underline-offset: 4px; }

@@ -83,6 +83,12 @@ const Navbar = () => {
                 <DropdownMenuItem asChild>
                   <Link to="/category/chai/">چای ایرانی</Link>
                 </DropdownMenuItem>
+                <DropdownMenuItem asChild>
+                  <Link to="/category/badam/">بادام آستانه</Link>
+                </DropdownMenuItem>
+                <DropdownMenuItem asChild>
+                  <Link to="/category/gerdoo/">گردو</Link>
+                </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
             <Link to="/blog/" className="text-foreground hover:text-primary transition-colors">وبلاگ</Link>
@@ -212,6 +218,8 @@ const Navbar = () => {
               <Link to="/shop/" className="text-foreground hover:text-primary transition-colors" onClick={() => setIsMenuOpen(false)}>فروشگاه</Link>
               <Link to="/category/berenj/" className="text-foreground hover:text-primary transition-colors pr-2" onClick={() => setIsMenuOpen(false)}>برنج ایرانی</Link>
               <Link to="/category/chai/" className="text-foreground hover:text-primary transition-colors pr-2" onClick={() => setIsMenuOpen(false)}>چای ایرانی</Link>
+              <Link to="/category/badam/" className="text-foreground hover:text-primary transition-colors pr-2" onClick={() => setIsMenuOpen(false)}>بادام آستانه</Link>
+              <Link to="/category/gerdoo/" className="text-foreground hover:text-primary transition-colors pr-2" onClick={() => setIsMenuOpen(false)}>گردو</Link>
               <Link to="/blog/" className="text-foreground hover:text-primary transition-colors" onClick={() => setIsMenuOpen(false)}>وبلاگ</Link>
               <Link to="/about/" className="text-foreground hover:text-primary transition-colors" onClick={() => setIsMenuOpen(false)}>درباره ما</Link>
               <Link to="/track/" className="text-foreground hover:text-primary transition-colors" onClick={() => setIsMenuOpen(false)}>پیگیری سفارش</Link>

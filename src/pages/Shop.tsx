@@ -157,6 +157,7 @@ const Shop = () => {
             <p className="text-lg text-muted-foreground max-w-3xl">
               برنج هاشمی معطر، چای سیاه لاهیجان، چای بهاره و چای چوب شمال را با
               قیمت روز و انتخاب وزن دلخواه سفارش دهید؛ ارسال سریع به سراسر ایران.
+              بادام آستانه و گردوی تویسرکان هم در فروشگاه موجود است.
             </p>
             <div className="flex flex-wrap gap-4 text-sm font-medium mt-4">
               <Link to="/category/berenj/" className="text-primary hover:underline">
@@ -164,6 +165,12 @@ const Shop = () => {
               </Link>
               <Link to="/category/chai/" className="text-primary hover:underline">
                 خرید چای ایرانی
+              </Link>
+              <Link to="/category/badam/" className="text-primary hover:underline">
+                خرید بادام آستانه
+              </Link>
+              <Link to="/category/gerdoo/" className="text-primary hover:underline">
+                خرید گردو
               </Link>
               <Link to="/blog/" className="text-primary hover:underline">
                 راهنمای خرید و مقالات
@@ -197,6 +204,16 @@ const Shop = () => {
                         <li>
                           <Link to="/category/chai/" className="text-primary hover:underline">
                             خرید چای ایرانی
+                          </Link>
+                        </li>
+                        <li>
+                          <Link to="/category/badam/" className="text-primary hover:underline">
+                            خرید بادام آستانه
+                          </Link>
+                        </li>
+                        <li>
+                          <Link to="/category/gerdoo/" className="text-primary hover:underline">
+                            خرید گردو
                           </Link>
                         </li>
                       </ul>
