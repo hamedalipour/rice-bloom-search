@@ -4,7 +4,14 @@ import { Check, ChevronDown, ChevronUp } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 
-const Select = SelectPrimitive.Root;
+// سایت راست‌به‌چپ است؛ بدون dir="rtl" روی Root، متن‌های ترکیبی وزن/قیمت
+// در Radix Select جابه‌جا نمایش داده می‌شوند.
+const Select = ({
+  dir = "rtl",
+  ...props
+}: React.ComponentProps<typeof SelectPrimitive.Root>) => (
+  <SelectPrimitive.Root dir={dir} {...props} />
+);
 
 const SelectGroup = SelectPrimitive.Group;
 
