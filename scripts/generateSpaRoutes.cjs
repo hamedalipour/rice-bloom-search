@@ -261,6 +261,8 @@ function injectStaticBody(html, body) {
 
 const products = readJson('src/data/products.json');
 const blogPosts = readJson('src/data/blogPosts.json').filter((b) => b.published !== false);
+const blogFaqs = readJson('src/data/blogFaqs.json') || {};
+const faqsForPost = (slug) => (Array.isArray(blogFaqs[slug]) ? blogFaqs[slug] : []);
 
 const productBySlug = (slug) => products.find((p) => p.slug === slug);
 
@@ -273,7 +275,7 @@ const postsForProduct = (product) => {
       : product.category === 'badam'
         ? /بادام|badam/
         : product.category === 'gerdoo'
-          ? /گردو|gerdoo/
+          ? /گردو|gerdoo|آجیل|خشکبار/
           : null;
   if (!group) return [];
   return blogPosts.filter((b) => group.test(`${b.slug} ${b.title}`)).slice(0, 3);
@@ -283,30 +285,45 @@ const postsForProduct = (product) => {
 const productsForPost = (post) => {
   const s = post.slug;
   let slugs = [];
-  if (/chai-chob|chai-josh|dam-kardan/.test(s)) slugs = ['chai-sabz-barooti-gilan', 'chai-siah-lahijan-daraje-yek'];
+  if (/ajil|khoshkbar|yalda/.test(s)) slugs = ['gerdoo-toyserkan', 'badam-astane', 'gerdoo-bedoon-post'];
+  else if (/gerdoo-va-badam|khodas/.test(s)) slugs = ['badam-astane', 'gerdoo-toyserkan', 'gerdoo-bedoon-post'];
+  else if (/chai-chob|chai-josh|dam-kardan/.test(s)) slugs = ['chai-sabz-barooti-gilan', 'chai-siah-lahijan-daraje-yek'];
   else if (/chai-bahareh/.test(s)) slugs = ['chai-bahareh-momtaz-shomal', 'chai-siah-lahijan-daraje-yek'];
   else if (/chai/.test(s)) slugs = ['chai-siah-lahijan-daraje-yek', 'chai-sabz-barooti-gilan'];
   else if (/badam/.test(s)) slugs = ['badam-astane', 'badam-astane-daraje-yek'];
   else if (/gerdoo/.test(s)) slugs = ['gerdoo-toyserkan', 'gerdoo-bedoon-post'];
   else if (/berenj|tarom|hashemi/.test(s)) slugs = ['berenj-hashemi-moattar'];
-  return slugs.map(productBySlug).filter(Boolean);
+  return [...new Set(slugs)].map(productBySlug).filter(Boolean);
 };
 
-/** مقالات هم‌گروه با یک مقاله. */
-const postsForPost = (post) =>
-  blogPosts
-    .filter((b) => b.slug !== post.slug)
-    .filter((b) => {
-      const group = post.slug.startsWith('chai')
-        ? 'chai'
-        : post.slug.includes('berenj') || post.slug.includes('tarom')
-          ? 'berenj'
-          : post.slug.startsWith('badam')
-            ? 'badam'
-            : 'gerdoo';
-      return b.slug.includes(group === 'chai' ? 'chai' : group === 'berenj' ? 'berenj' : group);
-    })
-    .slice(0, 4);
+/** گروه موضوعی یک مقاله بر اساس اسلاگ و عنوان */
+const topicsOfPost = (post) => {
+  const hay = `${post.slug} ${post.title}`;
+  const topics = [];
+  if (/chai|چای/.test(hay)) topics.push('chai');
+  if (/berenj|tarom|hashemi|برنج/.test(hay)) topics.push('berenj');
+  if (/badam|بادام/.test(hay)) topics.push('badam');
+  if (/gerdoo|گردو|ajil|آجیل|khoshkbar|خشکبار|yalda|یلدا/.test(hay)) topics.push('gerdoo');
+  return topics;
+};
+
+/** مقالات هم‌موضوع با یک مقاله (اشتراک در گروه کالا). */
+const postsForPost = (post) => {
+  const mine = topicsOfPost(post);
+  const others = blogPosts.filter((b) => b.slug !== post.slug);
+  const same = others.filter((b) => topicsOfPost(b).some((t) => mine.includes(t)));
+  return (same.length ? same : others).slice(0, 4);
+};
+
+const faqJsonLd = (faqs) => ({
+  '@context': 'https://schema.org',
+  '@type': 'FAQPage',
+  mainEntity: faqs.map((f) => ({
+    '@type': 'Question',
+    name: f.question,
+    acceptedAnswer: { '@type': 'Answer', text: f.answer },
+  })),
+});
 
 // صفحات ثابت
 const HOME = { name: 'خانه', path: '/' };
@@ -319,8 +336,8 @@ writeRoute('/shop', {
   body: staticHtml.shop({ products }),
 });
 writeRoute('/blog', {
-  title: 'وبلاگ برنج و چای ایرانی | آموزش پخت و راهنمای خرید – ' + SITE,
-  description: 'مقالات آموزشی برنج و چای ایرانی؛ راهنمای پخت برنج دم‌کشیده، خرید برنج هاشمی معطر، چای بهاره و چای چوب اصل لاهیجان.',
+  title: 'وبلاگ برنج، چای، بادام و گردو | آموزش پخت و راهنمای خرید – ' + SITE,
+  description: 'مقالات آموزشی برنج ایرانی، چای لاهیجان، بادام آستانه و گردوی تویسرکان؛ راهنمای خرید، پخت برنج دم‌کشیده، نگهداری خشکبار و نکات دم کردن چای.',
   jsonLd: [breadcrumbJsonLd([HOME, { name: 'وبلاگ', path: '/blog' }])],
   body: staticHtml.blogIndex({ posts: blogPosts }),
 });
@@ -450,6 +467,7 @@ for (const p of products) {
 
 // صفحات مقاله
 for (const b of blogPosts) {
+  const faqs = faqsForPost(b.slug);
   writeRoute(`/blog/${b.slug}`, {
     title: b.meta_title || `${b.title} | وبلاگ ${SITE}`,
     description: b.meta_description || b.excerpt || '',
@@ -464,9 +482,11 @@ for (const b of blogPosts) {
         { name: 'وبلاگ', path: '/blog' },
         { name: b.title, path: `/blog/${b.slug}` },
       ]),
+      ...(faqs.length ? [faqJsonLd(faqs)] : []),
     ],
     body: staticHtml.blogPost({
       post: b,
+      faqs,
       relatedPosts: postsForPost(b),
       relatedProducts: productsForPost(b),
     }),

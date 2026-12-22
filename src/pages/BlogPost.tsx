@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import { useBlogPosts } from "@/hooks/useBlogPosts";
+import blogFaqs from "@/data/blogFaqs.json";
 import {
   useSEO,
   buildArticleJsonLd,
@@ -16,120 +17,9 @@ import { Card, CardContent } from "@/components/ui/card";
 
 /**
  * سؤالات متداول اختصاصی هر مقاله — همراه با FAQPage Schema.
- * پاسخ‌ها کوتاه و برگرفته از همان محتوای مقاله هستند تا با متن صفحه یکی باشند.
+ * منبع واحد: src/data/blogFaqs.json (همین داده در HTML استاتیک هم استفاده می‌شود).
  */
-const FAQ_BY_SLUG: Record<string, { question: string; answer: string }[]> = {
-  "chai-chob-chist-tafavot-ba-chai-siah": [
-    {
-      question: "چای جوش چیست؟",
-      answer:
-        "چای جوش به روش سنتی دم کردن چای در کتری گفته می‌شود؛ آب و چای همراه هم و روی شعله ملایم دم می‌کنند. در شمال ایران این کار اغلب با چای چوب یا چای ساقه‌دار انجام می‌شود و نتیجه، چایی پررنگ‌تر و ملایم‌تر از چای برگ است.",
-    },
-    {
-      question: "چای جوش چه فرقی با چای سیاه دارد؟",
-      answer:
-        "چای سیاه از برگ جوان بوته چای ساخته می‌شود و رنگ و طعم پررنگ‌تری دارد؛ چای جوش معمولاً با چای چوب (ساقه و شاخه نازک) دم می‌شود، ملایم‌تر است، دیرتر تلخ می‌شود و رنگ طلایی روشن‌تری می‌دهد.",
-    },
-    {
-      question: "چای چوب را چطور دم کنیم که تلخ نشود؟",
-      answer:
-        "برای هر نفر یک قاشق چای‌خوری سرصاف چای چوب بریزید، از آب تازه استفاده کنید و روی شعله ملایم ۱۰ تا ۱۵ دقیقه دم کنید. جوشاندن شدید و ماندن طولانی روی برگ، چای را تلخ می‌کند.",
-    },
-    {
-      question: "قیمت چای چوب چقدر است؟",
-      answer:
-        "قیمت چای چوب به وزن بسته بستگی دارد. قیمت روز نیم‌کیلو و یک‌کیلوگرم در صفحه محصول «چای چوب شمال (ساقه‌دار)» نمایش داده می‌شود و پیش از ثبت سفارش قابل مشاهده است.",
-    },
-  ],
-  "chai-bahareh-chist-va-rahnemaye-kharid": [
-    {
-      question: "چای بهاره چیست؟",
-      answer:
-        "چای بهاره از اولین چین برگ بوته چای در فصل بهار تهیه می‌شود؛ برگ‌های جوان و نرم‌ترند و عطر طبیعی بیشتری دارند. به همین دلیل چای بهاره معمولاً باکیفیت‌ترین و گران‌ترین چای فصل شناخته می‌شود.",
-    },
-    {
-      question: "چای بهاره بهتر است یا چای تابستونه؟",
-      answer:
-        "چای بهاره عطر بالاتر و طعم ملایم‌تری دارد و برای پذیرایی و مهمانی مناسب‌تر است؛ چای تابستونه دوام و رنگ بیشتری دارد و برای مصرف روزانه اقتصادی‌تر است.",
-    },
-    {
-      question: "قیمت چای بهاره چقدر است؟",
-      answer:
-        "قیمت چای بهاره به وزن بسته و چین فصل بستگی دارد. قیمت روز نیم‌کیلو و یک‌کیلوگرم در صفحه محصول «چای بهاره ممتاز شمال» قابل مشاهده است.",
-    },
-    {
-      question: "چای بهاره را چطور دم کنیم؟",
-      answer:
-        "آب تازه را بعد از جوشیدن ۱ تا ۲ دقیقه آرام کنید، سپس چای را ۱۰ تا ۱۵ دقیقه روی شعله ملایم دم کنید. برای چای سبز و بهاره، زمان کمتر (۳ تا ۵ دقیقه) از تلخی جلوگیری می‌کند.",
-    },
-  ],
-  "dam-kardan-chai-irani-droost": [
-    {
-      question: "چرا چای تلخ می‌شود؟",
-      answer:
-        "زیاد بودن مقدار چای، جوشاندن شدید یا ماندن طولانی دم‌کرده روی برگ، سه دلیل اصلی تلخی چای هستند. یک قاشق چای‌خوری سرصاف برای هر نفر و دم ملایم، تلخی را کم می‌کند.",
-    },
-    {
-      question: "چای را چند دقیقه دم کنیم؟",
-      answer:
-        "چای سیاه ۱۰ تا ۱۵ دقیقه، چای سبز ۳ تا ۵ دقیقه و دمنوش ۷ تا ۱۰ دقیقه. زمان بیشتر از این، عطر را کم و تلخی را زیاد می‌کند.",
-    },
-    {
-      question: "نسبت چای به آب چقدر باشد؟",
-      answer:
-        "برای هر نفر حدود ۲ گرم چای (یک قاشق چای‌خوری سرصاف) کافی است. این نسبت برای چای سیاه و چای چوب مناسب است و به تلخی نیازی به شکر زیاد ندارد.",
-    },
-    {
-      question: "برای دم کردن چای ایرانی چه آبی مناسب است؟",
-      answer:
-        "آب تازه بهتر است؛ آب مانده یا چندبار جوشیده اکسیژن خود را از دست می‌دهد و عطر چای را کم می‌کند. بعد از جوشیدن، ۱ تا ۲ دقیقه صبر کنید تا آب کمی آرام بگیرد.",
-    },
-  ],
-  "chai-lahijan-chist-rahnemaye-kharid": [
-    {
-      question: "چای لاهیجان اصل را چطور تشخیص دهیم؟",
-      answer:
-        "برگ کامل و یکدست، عطر طبیعی و گیاهی، رنگ کهربایی شفاف و باز شدن برگ‌ها بعد از دم کشیدن نشانه‌های چای اصل هستند. دانه شکسته و رنگ تیره و کدر معمولاً نشانه چای مخلوط یا افزودنی است.",
-    },
-    {
-      question: "قیمت چای لاهیجان چقدر است؟",
-      answer:
-        "قیمت چای لاهیجان به نوع چای (سیاه، بهاره یا چوب) و وزن بسته بستگی دارد. قیمت روز نیم‌کیلو و یک‌کیلوگرم در صفحه محصول چای سیاه لاهیجان درجه یک آمده است.",
-    },
-    {
-      question: "چای سیاه بهتر است یا چای بهاره؟",
-      answer:
-        "چای بهاره عطر بیشتری دارد و ملایم‌تر است؛ چای سیاه رنگ و طعم پررنگ‌تری دارد و برای صبحانه و مصرف روزانه انتخاب رایج‌تری است. انتخاب به سلیقه و زمان مصرف بستگی دارد.",
-    },
-    {
-      question: "چای لاهیجان را از کجا بخریم؟",
-      answer:
-        "از فروشگاهی بخرید که منبع باغ، فصل چین و وزن بسته را مشخص می‌کند. چای‌های عطر شالیزار مستقیم از باغ‌های گیلان تأمین می‌شوند و قیمت روز هر وزن در صفحه محصول قابل مشاهده است.",
-    },
-  ],
-  "barenj-hashemi-moattar-chist": [
-    {
-      question: "برنج هاشمی معطر چیست؟",
-      answer:
-        "برنج هاشمی معطر یک برنج ایرانی دانه‌بلند با عطر قوی، لعاب سفید و پخت آسان است که در شالیزارهای گیلان و مازندران کشت می‌شود و به «سلطان برنج‌های مهمانی» معروف است.",
-    },
-    {
-      question: "تفاوت برنج هاشمی و طارم چیست؟",
-      answer:
-        "طارم دانه باریک‌تر و عطر ملایم‌تری دارد؛ هاشمی عطر قوی‌تر، لعاب بیشتر و حجم پخت بالاتری دارد و برای مهمانی و ته‌دیگ مناسب‌تر است. مقایسه کامل در مقاله «تفاوت برنج طارم و هاشمی» آمده است.",
-    },
-    {
-      question: "قیمت برنج هاشمی چقدر است؟",
-      answer:
-        "قیمت برنج هاشمی به وزن بسته و برداشت سال بستگی دارد. قیمت روز بسته ۵ کیلوگرمی در صفحه محصول «برنج هاشمی معطر» نمایش داده می‌شود.",
-    },
-    {
-      question: "برنج هاشمی را چطور بپزیم؟",
-      answer:
-        "برنج را ۲ تا ۳ بار بشویید، ۳۰ تا ۴۵ دقیقه خیس کنید، در آب جوش ۵ تا ۷ دقیقه بجوشانید و آبکش کنید؛ سپس با شعله کم ۳۰ تا ۴۰ دقیقه دم کنید. مراحل کامل در مقاله «راهنمای پخت برنج ایرانی» است.",
-    },
-  ],
-};
+const FAQ_BY_SLUG = blogFaqs as Record<string, { question: string; answer: string }[]>;
 
 /** محصول پیشنهادی هر مقاله — برای تبدیل خواننده به خریدار و لینک‌سازی داخلی */
 const CTA_BY_SLUG: Record<
@@ -196,6 +86,66 @@ const CTA_BY_SLUG: Record<
     categorySlug: "/category/badam/",
     categoryLabel: "همه بادام‌های آستانه",
   },
+  "gerdoo-toyserkan-chist-rahnemaye-kharid": {
+    productSlug: "/product/gerdoo-toyserkan/",
+    productLabel: "مشاهده قیمت و خرید گردوی تویسرکان",
+    categorySlug: "/category/gerdoo/",
+    categoryLabel: "همه گردوها",
+  },
+  "maghz-gerdoo-bedoon-post-chist-va-negahdari": {
+    productSlug: "/product/gerdoo-bedoon-post/",
+    productLabel: "مشاهده قیمت و خرید گردوی بدون پوست",
+    categorySlug: "/category/gerdoo/",
+    categoryLabel: "همه گردوها",
+  },
+  "badam-astane-aela-ya-daraje-yek": {
+    productSlug: "/product/badam-astane/",
+    productLabel: "مشاهده قیمت و خرید بادام آستانه اعلا",
+    categorySlug: "/category/badam/",
+    categoryLabel: "همه بادام‌های آستانه",
+  },
+  "berenj-hashemi-5-10-20-kilo-kodam-baste": {
+    productSlug: "/product/berenj-hashemi-moattar/",
+    productLabel: "مشاهده قیمت و خرید برنج هاشمی معطر",
+    categorySlug: "/category/berenj/",
+    categoryLabel: "همه برنج‌های ایرانی",
+  },
+  "gheymat-berenj-hashemi-avamel-moaser": {
+    productSlug: "/product/berenj-hashemi-moattar/",
+    productLabel: "مشاهده قیمت روز و خرید برنج هاشمی",
+    categorySlug: "/category/berenj/",
+    categoryLabel: "همه برنج‌های ایرانی",
+  },
+  "khodas-maghz-gerdoo-va-badam-jaye-shirini": {
+    productSlug: "/product/badam-astane/",
+    productLabel: "مشاهده قیمت و خرید بادام آستانه",
+    categorySlug: "/shop/",
+    categoryLabel: "همه محصولات فروشگاه",
+  },
+  "chai-siah-lahijan-ghalam-daraje-yek": {
+    productSlug: "/product/chai-siah-lahijan-daraje-yek/",
+    productLabel: "مشاهده قیمت و خرید چای سیاه لاهیجان درجه یک",
+    categorySlug: "/category/chai/",
+    categoryLabel: "همه چای‌های ایرانی",
+  },
+  "chai-bahareh-tabestane-paeezeh-tafavot": {
+    productSlug: "/product/chai-bahareh-momtaz-shomal/",
+    productLabel: "مشاهده قیمت و خرید چای بهاره ممتاز",
+    categorySlug: "/category/chai/",
+    categoryLabel: "همه چای‌های ایرانی",
+  },
+  "behtarin-berenj-baraye-mehmani-polo-majlesi": {
+    productSlug: "/product/berenj-hashemi-moattar/",
+    productLabel: "مشاهده قیمت و خرید برنج هاشمی معطر",
+    categorySlug: "/category/berenj/",
+    categoryLabel: "همه برنج‌های ایرانی",
+  },
+  "rahnama-kharid-ajil-khoshkbar-mehmani-yalda": {
+    productSlug: "/product/gerdoo-toyserkan/",
+    productLabel: "مشاهده قیمت و خرید گردوی تویسرکان",
+    categorySlug: "/category/gerdoo/",
+    categoryLabel: "همه گردوها",
+  },
 };
 
 /** لینک‌های داخلی محتوا هم باید به URL نهایی (با اسلش) اشاره کنند */
@@ -258,10 +208,10 @@ const renderMarkdownContent = (content: string) => {
     }
     if (line.startsWith("### ")) {
       flushList(`list-${idx}`);
-      blocks.push(<h4 key={idx}>{inline(line.slice(4))}</h4>);
+      blocks.push(<h3 key={idx}>{inline(line.slice(4))}</h3>);
     } else if (line.startsWith("## ")) {
       flushList(`list-${idx}`);
-      blocks.push(<h3 key={idx}>{inline(line.slice(3))}</h3>);
+      blocks.push(<h2 key={idx}>{inline(line.slice(3))}</h2>);
     } else if (line.startsWith("# ")) {
       flushList(`list-${idx}`);
       if (!sawTitle) {
@@ -326,14 +276,14 @@ const BlogPost = () => {
   useSEO({
     title: post
       ? post.meta_title || `${post.title} | وبلاگ عطر شالیزار`
-      : "وبلاگ برنج و چای ایرانی | عطر شالیزار",
+      : "وبلاگ برنج، چای، بادام و گردو | عطر شالیزار",
     description: post
       ? (
           post.meta_description ||
           post.excerpt ||
-          "مقاله آموزشی درباره برنج و چای ایرانی از وبلاگ عطر شالیزار"
+          "مقاله آموزشی درباره برنج ایرانی، چای لاهیجان، بادام و گردو از وبلاگ عطر شالیزار"
         ).slice(0, 160)
-      : "مقالات آموزشی درباره خرید، پخت و نگهداری برنج ایرانی و چای لاهیجان.",
+      : "مقالات آموزشی درباره خرید، پخت و نگهداری برنج ایرانی، چای لاهیجان، بادام آستانه و گردوی تویسرکان.",
     path: `/blog/${slug}`,
     image: post?.featured_image_url || undefined,
     type: "article",
@@ -391,16 +341,19 @@ const BlogPost = () => {
     .filter(Boolean).length;
   const readingMinutes = Math.max(3, Math.ceil(wordCount / 180));
 
-  const sameCategoryPosts = blogPosts.filter((p: any) => {
-    const pCategory = p.tags ? p.tags[0] : "عمومی";
-    return pCategory === category && p.id !== post.id && p.published;
-  });
-
-  // اگر هم‌دسته‌ای نبود، جدیدترین مقالات را نشان بده تا صفحه بدون لینک داخلی نماند
-  const relatedPosts = (sameCategoryPosts.length
-    ? sameCategoryPosts
-    : blogPosts.filter((p: any) => p.published && p.id !== post.id)
-  ).slice(0, 3);
+  // مقالات مرتبط: اولویت با اشتراک موضوعی (تگ‌های مشترک) و سپس هم‌دسته بودن
+  const postTags: string[] = Array.isArray((post as any).tags) ? (post as any).tags : [];
+  const relatedPosts = blogPosts
+    .filter((p: any) => p.published && p.id !== post.id)
+    .map((p: any) => {
+      const tags: string[] = Array.isArray(p.tags) ? p.tags : [];
+      const shared = tags.filter((t) => postTags.includes(t)).length;
+      const sameMain = tags[0] && tags[0] === category ? 1 : 0;
+      return { post: p, score: shared * 2 + sameMain };
+    })
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 3)
+    .map((item) => item.post);
 
   const showUpdated =
     post.updated_at &&

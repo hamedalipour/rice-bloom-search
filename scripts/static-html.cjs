@@ -292,14 +292,14 @@ function product({ item, category: cat, related, posts }) {
 function blogIndex({ posts }) {
   const body = `
     ${crumbs([{ name: 'خانه', href: '/' }, { name: 'وبلاگ' }])}
-    <p>آموزش پخت برنج ایرانی، روش دم کردن چای، شناخت چای چوب و چای بهاره، نگهداری برنج و راهنمای خرید بادام و گردو.</p>
+    <p>آموزش پخت برنج ایرانی، روش دم کردن چای، شناخت چای چوب و چای بهاره و پاییزه، نگهداری برنج و مغز گردو، راهنمای خرید بادام آستانه و گردوی تویسرکان و نکات خرید خشکبار برای مهمانی و شب یلدا.</p>
     <div class="prs-grid">
       ${posts.map(postCard).join('\n      ')}
     </div>`;
-  return layout({ title: 'وبلاگ برنج و چای ایرانی', body });
+  return layout({ title: 'وبلاگ برنج، چای، بادام و گردو', body });
 }
 
-function blogPost({ post, relatedPosts, relatedProducts }) {
+function blogPost({ post, faqs = [], relatedPosts, relatedProducts }) {
   const body = `
     ${crumbs([
       { name: 'خانه', href: '/' },
@@ -318,6 +318,13 @@ function blogPost({ post, relatedPosts, relatedProducts }) {
     <div class="prs-article">
       ${markdownToHtml(post.content)}
     </div>
+    ${
+      Array.isArray(faqs) && faqs.length
+        ? `<h2>سؤالات متداول</h2>${faqs
+            .map((f) => `<h3>${esc(f.question)}</h3><p>${esc(f.answer)}</p>`)
+            .join('\n')}`
+        : ''
+    }
     ${
       relatedProducts.length
         ? `<h2>خرید ${esc(relatedProducts[0].name)}</h2>
