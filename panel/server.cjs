@@ -1164,6 +1164,13 @@ function verifyTorobToken(req) {
 function compareTorobIds(a, b) {
   const x = String(a);
   const y = String(b);
+  if (/^\d+$/.test(x) && /^\d+$/.test(y)) {
+    const nx = BigInt(x);
+    const ny = BigInt(y);
+    if (nx < ny) return -1;
+    if (nx > ny) return 1;
+    return 0;
+  }
   return x < y ? -1 : x > y ? 1 : 0;
 }
 

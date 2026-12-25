@@ -236,14 +236,15 @@ test('cursor mode uses product_id_desc and echoes next_cursor correctly', async 
 
   const afterCursor = await postTorob(
     srv.base,
-    { sort: 'product_id_desc', cursor: '7' },
+    { sort: 'product_id_desc', cursor: '10' },
     token,
   );
   assert.equal(afterCursor.status, 200);
-  assert.equal(afterCursor.json.products.length, 7);
-  assert.ok(
-    afterCursor.json.products.every((p) => p.product_group_id !== '7'),
-    'products with id equal to cursor must not be returned again',
+  assert.equal(afterCursor.json.products.length, 4);
+  assert.deepEqual(
+    afterCursor.json.products.map((p) => p.product_group_id),
+    ['7', '6', '5', '2'],
+    'numeric ids lower than cursor must be returned in descending order',
   );
 });
 
