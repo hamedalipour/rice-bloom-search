@@ -54,7 +54,6 @@ jobs:
             set net:max-retries 3;
             set cmd:fail-exit yes;
             put panel/server.cjs -o /apps/atre-api/panel/server.cjs;
-            mkdir -p /apps/atre-api/panel/tmp;
             put /tmp/restart.txt -o /apps/atre-api/panel/tmp/restart.txt;
             bye;
           "
