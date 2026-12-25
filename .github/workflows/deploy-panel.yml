@@ -9,6 +9,7 @@ on:
       - "panel/server.cjs"
       - "panel/package.json"
       - "panel/package-lock.json"
+      - "src/data/products.json"
       - ".github/workflows/deploy-panel.yml"
   workflow_dispatch:
 
@@ -54,6 +55,7 @@ jobs:
             set net:max-retries 3;
             set cmd:fail-exit yes;
             put panel/server.cjs -o /apps/atre-api/panel/server.cjs;
+            put src/data/products.json -o /apps/atre-api/src/data/products.json;
             put /tmp/restart.txt -o /apps/atre-api/panel/tmp/restart.txt;
             bye;
           "
