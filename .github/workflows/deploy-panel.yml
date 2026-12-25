@@ -1,0 +1,60 @@
+name: Deploy panel API (FTP)
+
+# به‌روزرسانی panel/server.cjs روی اپ Node زیردامنه api.atre-shalizar.ir
+# (فقط وقتی فایل‌های پنل تغییر کنند یا دستی اجرا شود)
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - "panel/server.cjs"
+      - "panel/package.json"
+      - "panel/package-lock.json"
+      - ".github/workflows/deploy-panel.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-panel
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    if: vars.DEPLOY_FTP == 'true'
+    runs-on: ubuntu-latest
+    env:
+      FTP_SERVER: ${{ secrets.FTP_SERVER }}
+      FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+      FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Validate panel config
+        run: |
+          if [ -z "$FTP_SERVER" ] || [ -z "$FTP_USERNAME" ] || [ -z "$FTP_PASSWORD" ]; then
+            echo "::error::FTP_SERVER / FTP_USERNAME / FTP_PASSWORD در Secrets تنظیم نشده‌اند."
+            exit 1
+          fi
+          node --check panel/server.cjs
+
+      - name: Install lftp
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq lftp
+
+      - name: Upload panel/server.cjs and restart Passenger
+        run: |
+          set -euo pipefail
+          echo "restart $(date -u +%s)" > /tmp/restart.txt
+          lftp -u "$FTP_USERNAME,$FTP_PASSWORD" "$FTP_SERVER" -e "
+            set ftp:ssl-allow yes;
+            set ssl:verify-certificate no;
+            set ftp:passive-mode on;
+            set net:timeout 30;
+            set net:max-retries 3;
+            set cmd:fail-exit yes;
+            put panel/server.cjs -o /apps/atre-api/panel/server.cjs;
+            mkdir -p /apps/atre-api/panel/tmp;
+            put /tmp/restart.txt -o /apps/atre-api/panel/tmp/restart.txt;
+            bye;
+          "

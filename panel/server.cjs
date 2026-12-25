@@ -388,6 +388,7 @@ function isPublicApi(req) {
     req.path === '/api/health' ||
     req.path === '/api/contact' ||
     req.path === '/api/orders/track' ||
+    req.path === '/torob_api/v3/products' ||
     req.path.startsWith('/api/payment/') ||
     req.path.startsWith('/api/auth/') ||
     req.path.startsWith('/api/me/')
@@ -1012,6 +1013,452 @@ function runGit(args) {
   });
 }
 
+// ---------- Torob API v3 ----------
+// مستندات: https://panel.torob.com/s/torobApiV3
+// endpoint: POST /torob_api/v3/products  (Content-Type: application/json)
+// همهٔ ورودی‌ها در body می‌آیند: page_urls | page_uniques | page+sort | cursor+sort
+const TOROB_API_VERSION = 'torob_api_v3';
+const TOROB_SITE_BASE = (
+  process.env.TOROB_SITE_BASE || 'https://atre-shalizar.ir'
+).replace(/\/+$/, '');
+const TOROB_PAGE_SIZE = 100;
+const TOROB_DEFAULT_DATE_ADDED = '2026-12-25T00:00:00+03:30';
+// توکن JWT ترب فقط وقتی هدر X-Torob-Token ارسال شود اعتبارسنجی می‌شود؛
+// چون کاتالوگ عمومی است، به‌صورت پیش‌فرض ورودی بدون توکن هم پاسخ می‌گیرد.
+// برای اجباری‌کردن توکن: TOROB_REQUIRE_TOKEN=true در .env
+const TOROB_REQUIRE_TOKEN = ['1', 'true', 'yes'].includes(
+  String(process.env.TOROB_REQUIRE_TOKEN || '').toLowerCase(),
+);
+const TOROB_PUBLIC_KEY_PEM = (() => {
+  const raw = String(process.env.TOROB_PUBLIC_KEY || '').trim() ||
+    'MCowBQYDK2VwAyEAt6Mu4T0pBORY11W+QeM35UsmLO3vsf+6yKpFDEImFk0=';
+  const normalized = raw.replace(/\\n/g, '\n');
+  return normalized.includes('BEGIN PUBLIC KEY')
+    ? normalized
+    : `-----BEGIN PUBLIC KEY-----\n${normalized}\n-----END PUBLIC KEY-----`;
+})();
+let torobPublicKey = null;
+try {
+  torobPublicKey = crypto.createPublicKey(TOROB_PUBLIC_KEY_PEM);
+} catch (e) {
+  console.warn('[torob] کلید عمومی ترب نامعتبر است: ' + e.message);
+}
+
+const TOROB_CATEGORY_NAMES = {
+  tarom: 'برنج طارم',
+  hashemi: 'برنج هاشمی',
+  fajr: 'برنج فجر',
+  shirodi: 'برنج شیرودی',
+  'chai-siah': 'چای سیاه',
+  'chai-chob': 'چای چوب',
+  damnoosh: 'دمنوش',
+  badam: 'بادام آستانه',
+  gerdoo: 'گردو',
+};
+
+// date_added باید برای هر محصول ثابت بماند؛ محصولات فعلی از زمان راه‌اندازی
+// در ترب همین تاریخ را دارند و محصولات جدید تاریخ فایل محصولات را می‌گیرند.
+const TOROB_DATE_ADDED_BY_SLUG = {
+  'berenj-hashemi-moattar': TOROB_DEFAULT_DATE_ADDED,
+  'chai-siah-lahijan-daraje-yek': TOROB_DEFAULT_DATE_ADDED,
+  'chai-bahareh-momtaz-shomal': TOROB_DEFAULT_DATE_ADDED,
+  'chai-sabz-barooti-gilan': TOROB_DEFAULT_DATE_ADDED,
+  'badam-astane': TOROB_DEFAULT_DATE_ADDED,
+  'badam-astane-daraje-yek': TOROB_DEFAULT_DATE_ADDED,
+  'gerdoo-toyserkan': TOROB_DEFAULT_DATE_ADDED,
+  'gerdoo-bedoon-post': TOROB_DEFAULT_DATE_ADDED,
+};
+
+function torobAbsoluteUrl(value) {
+  const s = String(value || '').trim();
+  if (!s) return '';
+  if (/^https?:\/\//i.test(s)) return s;
+  return TOROB_SITE_BASE + (s.startsWith('/') ? s : '/' + s);
+}
+
+function torobNormalizeUrl(raw) {
+  const s = String(raw || '').trim();
+  try {
+    const u = new URL(s, TOROB_SITE_BASE + '/');
+    const host = u.hostname.replace(/^www\./i, '').toLowerCase();
+    let pathname = u.pathname.replace(/\/+/g, '/').replace(/\/+$/, '');
+    if (!pathname) pathname = '/';
+    return host + pathname;
+  } catch {
+    return s;
+  }
+}
+
+function torobAcceptedAudiences(req) {
+  const set = new Set(['api.atre-shalizar.ir', 'atre-shalizar.ir']);
+  const candidates = [req.get('host'), req.get('x-forwarded-host')];
+  try {
+    if (process.env.API_PUBLIC_URL) {
+      candidates.push(new URL(process.env.API_PUBLIC_URL).host);
+    }
+  } catch {
+    // نادیده بگیر؛ فقط host درخواست بررسی می‌شود
+  }
+  for (const raw of candidates) {
+    const host = String(raw || '').split(',')[0].trim().toLowerCase();
+    if (host) set.add(host);
+  }
+  return set;
+}
+
+function verifyTorobToken(req) {
+  const token = String(req.get('x-torob-token') || '').trim();
+  if (!token) return { ok: false, reason: 'missing X-Torob-Token header' };
+  const parts = token.split('.');
+  if (parts.length !== 3) return { ok: false, reason: 'malformed token' };
+
+  let header;
+  let payload;
+  try {
+    header = JSON.parse(Buffer.from(parts[0], 'base64url').toString('utf8'));
+    payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
+  } catch {
+    return { ok: false, reason: 'malformed token payload' };
+  }
+  if (!header || header.alg !== 'EdDSA') {
+    return { ok: false, reason: 'unexpected token algorithm' };
+  }
+  if (!torobPublicKey) return { ok: false, reason: 'public key unavailable' };
+
+  let signature;
+  try {
+    signature = Buffer.from(parts[2], 'base64url');
+  } catch {
+    return { ok: false, reason: 'malformed token signature' };
+  }
+  let signatureOk = false;
+  try {
+    signatureOk = crypto.verify(
+      null,
+      Buffer.from(parts[0] + '.' + parts[1]),
+      torobPublicKey,
+      signature,
+    );
+  } catch {
+    signatureOk = false;
+  }
+  if (!signatureOk) return { ok: false, reason: 'invalid signature' };
+
+  const now = Math.floor(Date.now() / 1000);
+  const exp = Number(payload && payload.exp);
+  if (!Number.isFinite(exp)) return { ok: false, reason: 'token exp is missing' };
+  if (now >= exp + 30) return { ok: false, reason: 'token is expired' };
+  if (payload.nbf !== undefined) {
+    const nbf = Number(payload.nbf);
+    if (Number.isFinite(nbf) && now + 30 < nbf) {
+      return { ok: false, reason: 'token is not valid yet' };
+    }
+  }
+  const aud = String((payload && payload.aud) || '').toLowerCase();
+  if (!aud || !torobAcceptedAudiences(req).has(aud)) {
+    return { ok: false, reason: 'token audience mismatch' };
+  }
+  return { ok: true };
+}
+
+function compareTorobIds(a, b) {
+  const x = String(a);
+  const y = String(b);
+  return x < y ? -1 : x > y ? 1 : 0;
+}
+
+function torobProductEntry(product, updatedAt) {
+  const slug = String(product.slug || '').trim();
+  if (!slug) return null;
+
+  const weights = (Array.isArray(product.weights) ? product.weights : [])
+    .filter(
+      (w) =>
+        w &&
+        w.value !== undefined &&
+        Number.isFinite(Number(w.price)) &&
+        Number(w.price) > 0,
+    )
+    .map((w) => ({ value: String(w.value), price: Math.round(Number(w.price)) }));
+  const basePrice = Math.round(Number(product.price) || 0);
+  const currentPrice = weights.length ? weights[0].price : Math.max(0, basePrice);
+  const defaultWeight = weights[0] || null;
+
+  const categoryName = TOROB_CATEGORY_NAMES[product.category] || '';
+  const mainImage = torobAbsoluteUrl(product.image);
+  const dateAdded = TOROB_DATE_ADDED_BY_SLUG[slug] || updatedAt;
+  const dateUpdated =
+    Date.parse(updatedAt) >= Date.parse(dateAdded) ? updatedAt : dateAdded;
+
+  const spec = {};
+  if (categoryName) spec['دسته‌بندی'] = categoryName;
+  if (product.origin) spec['خاستگاه'] = String(product.origin).slice(0, 200);
+  if (defaultWeight) spec['وزن'] = defaultWeight.value;
+  if (weights.length > 1) {
+    spec['وزن‌های موجود'] = weights
+      .map((w) => w.value)
+      .join('، ')
+      .slice(0, 300);
+  }
+
+  const shortDesc = String(product.metaDescription || product.description || '')
+    .trim()
+    .slice(0, 500);
+  const availability =
+    product.inStock !== undefined
+      ? Boolean(product.inStock)
+      : product.in_stock !== undefined
+        ? Boolean(product.in_stock)
+        : true;
+
+  const item = {
+    page_unique: slug,
+    page_url: `${TOROB_SITE_BASE}/product/${encodeURIComponent(slug)}/`,
+    product_group_id:
+      product.id !== undefined && product.id !== null
+        ? String(product.id)
+        : null,
+    title: String(product.name || slug).trim().slice(0, 500),
+    subtitle: null,
+    current_price: currentPrice,
+    old_price: null,
+    availability,
+    category_name: categoryName || null,
+    image_links: mainImage ? [mainImage] : [],
+    short_desc: shortDesc || null,
+    spec,
+    guarantee: null,
+    installment_providers: null,
+    date_added: dateAdded,
+    date_updated: dateUpdated,
+  };
+
+  return {
+    id: product.id !== undefined && product.id !== null ? String(product.id) : slug,
+    slug,
+    pageUrl: item.page_url,
+    item,
+  };
+}
+
+function torobCatalog() {
+  const products = readJson(DATA_FILES.products);
+  let updatedAt = new Date().toISOString();
+  try {
+    updatedAt = new Date(fs.statSync(DATA_FILES.products).mtimeMs).toISOString();
+  } catch {
+    // از زمان فعلی استفاده می‌شود
+  }
+  return (Array.isArray(products) ? products : [])
+    .map((p) => torobProductEntry(p || {}, updatedAt))
+    .filter(Boolean);
+}
+
+function torobSortEntries(entries, sort) {
+  const list = entries.slice();
+  if (sort === 'product_id_desc') {
+    list.sort(
+      (a, b) =>
+        compareTorobIds(b.id, a.id) || compareTorobIds(b.slug, a.slug),
+    );
+  } else {
+    const field = sort === 'date_updated_desc' ? 'date_updated' : 'date_added';
+    list.sort((a, b) => {
+      const diff = Date.parse(b.item[field]) - Date.parse(a.item[field]);
+      if (Number.isFinite(diff) && diff !== 0) return diff;
+      return compareTorobIds(b.id, a.id) || compareTorobIds(b.slug, a.slug);
+    });
+  }
+  return list;
+}
+
+function torobLookupResponse(entries) {
+  return {
+    api_version: TOROB_API_VERSION,
+    current_page: 1,
+    total: entries.length,
+    max_pages: 1,
+    next_cursor: null,
+    products: entries.map((e) => e.item),
+  };
+}
+
+function handleTorobProducts(req, res) {
+  const token = verifyTorobToken(req);
+  if (!token.ok) {
+    if (TOROB_REQUIRE_TOKEN) {
+      return res.status(401).json({ error: 'unauthorized: ' + token.reason });
+    }
+    // در حالت عمومی، توکن نامعتبر را فقط لاگ می‌کنیم؛ کاتالوگ عمومی است.
+    if (token.reason !== 'missing X-Torob-Token header') {
+      console.warn(
+        `[torob] درخواست بدون توکن معتبر (${clientIp(req)}): ${token.reason}`,
+      );
+    }
+  }
+
+  const body = req.body;
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return res.status(400).json({ error: 'request body must be a JSON object' });
+  }
+  const has = (key) => Object.prototype.hasOwnProperty.call(body, key);
+  const hasUrls = has('page_urls');
+  const hasUniques = has('page_uniques');
+
+  if (hasUrls && hasUniques) {
+    return res.status(400).json({
+      error: 'only one of page_urls or page_uniques can be provided',
+    });
+  }
+  if (
+    (hasUrls || hasUniques) &&
+    (has('page') || has('cursor') || has('sort') || has('limit') || has('size'))
+  ) {
+    return res.status(400).json({
+      error: 'lookup parameters cannot be combined with page, cursor or sort',
+    });
+  }
+
+  let entries;
+  try {
+    entries = torobCatalog();
+  } catch (e) {
+    console.error('[torob] خواندن محصولات ناموفق بود:', e.message);
+    return res.status(500).json({ error: 'failed to load products' });
+  }
+
+  if (hasUrls) {
+    const urls = body.page_urls;
+    if (
+      !Array.isArray(urls) ||
+      urls.length === 0 ||
+      !urls.every((u) => typeof u === 'string' && u.trim())
+    ) {
+      return res
+        .status(400)
+        .json({ error: 'page_urls must be a non-empty list of strings' });
+    }
+    const byUrl = new Map();
+    for (const e of entries) {
+      byUrl.set(torobNormalizeUrl(e.pageUrl), e);
+    }
+    const seen = new Set();
+    const found = [];
+    for (const raw of urls) {
+      const e = byUrl.get(torobNormalizeUrl(raw));
+      if (e && !seen.has(e.slug)) {
+        seen.add(e.slug);
+        found.push(e);
+      }
+    }
+    return res.json(torobLookupResponse(found));
+  }
+
+  if (hasUniques) {
+    const uniques = body.page_uniques;
+    if (
+      !Array.isArray(uniques) ||
+      uniques.length === 0 ||
+      !uniques.every((u) => typeof u === 'string' && u.trim())
+    ) {
+      return res.status(400).json({
+        error: 'page_uniques must be a non-empty list of strings',
+      });
+    }
+    const byUnique = new Map(entries.map((e) => [e.slug, e]));
+    const seen = new Set();
+    const found = [];
+    for (const raw of uniques) {
+      const key = raw.trim();
+      const e = byUnique.get(key);
+      if (e && !seen.has(e.slug)) {
+        seen.add(e.slug);
+        found.push(e);
+      }
+    }
+    return res.json(torobLookupResponse(found));
+  }
+
+  const sort = typeof body.sort === 'string' ? body.sort.trim() : '';
+  if (!sort) {
+    return res.status(400).json({ error: 'sort parameter is not provided' });
+  }
+  const validSorts = ['date_added_desc', 'date_updated_desc', 'product_id_desc'];
+  if (!validSorts.includes(sort)) {
+    return res.status(400).json({
+      error:
+        'invalid sort parameter; expected date_added_desc, date_updated_desc or product_id_desc',
+    });
+  }
+
+  if (has('cursor') || sort === 'product_id_desc') {
+    if (has('page') || has('limit') || has('size')) {
+      return res.status(400).json({
+        error: 'page, limit and size cannot be used with cursor-based pagination',
+      });
+    }
+    if (sort !== 'product_id_desc') {
+      return res.status(400).json({
+        error: 'cursor-based pagination requires sort=product_id_desc',
+      });
+    }
+    let cursor = null;
+    if (has('cursor')) {
+      if (typeof body.cursor !== 'string' || !body.cursor.trim()) {
+        return res
+          .status(400)
+          .json({ error: 'cursor must be a non-empty string' });
+      }
+      cursor = body.cursor.trim();
+    }
+    const sorted = torobSortEntries(entries, 'product_id_desc');
+    const filtered = cursor
+      ? sorted.filter((e) => compareTorobIds(e.id, cursor) < 0)
+      : sorted;
+    const pageItems = filtered.slice(0, TOROB_PAGE_SIZE);
+    const nextCursor =
+      filtered.length > TOROB_PAGE_SIZE
+        ? pageItems[pageItems.length - 1].id
+        : null;
+    return res.json({
+      api_version: TOROB_API_VERSION,
+      total: null,
+      max_pages: null,
+      next_cursor: nextCursor,
+      products: pageItems.map((e) => e.item),
+    });
+  }
+
+  // صفحه‌بندی با page + sort
+  if (!has('page')) {
+    return res.status(400).json({ error: 'page parameter is not provided' });
+  }
+  const page = body.page;
+  if (!Number.isInteger(page) || page < 1) {
+    return res
+      .status(400)
+      .json({ error: 'page must be an integer greater than or equal to 1' });
+  }
+  if (sort !== 'date_added_desc' && sort !== 'date_updated_desc') {
+    return res.status(400).json({
+      error: 'invalid sort parameter for page-based pagination',
+    });
+  }
+  const sorted = torobSortEntries(entries, sort);
+  const total = sorted.length;
+  const maxPages = Math.max(1, Math.ceil(total / TOROB_PAGE_SIZE));
+  const start = (page - 1) * TOROB_PAGE_SIZE;
+  const pageItems = sorted.slice(start, start + TOROB_PAGE_SIZE);
+  return res.json({
+    api_version: TOROB_API_VERSION,
+    current_page: page,
+    total,
+    max_pages: maxPages,
+    next_cursor: null,
+    products: pageItems.map((e) => e.item),
+  });
+}
+
 // ---------- مسیرهای API ----------
 app.get('/api/health', (req, res) => {
   res.json({
@@ -1022,6 +1469,16 @@ app.get('/api/health', (req, res) => {
     sandbox: ZARINPAL_SANDBOX,
     merchantConfigured: Boolean(ZARINPAL_MERCHANT_ID),
     notifyChannels: notifyChannels(),
+  });
+});
+
+// ---------- Torob API v3 ----------
+// https://panel.torob.com/s/torobApiV3
+app.post('/torob_api/v3/products', handleTorobProducts);
+app.get('/torob_api/v3/products', (_req, res) => {
+  res.set('Allow', 'POST');
+  return res.status(405).json({
+    error: 'use POST with Content-Type: application/json (Torob API v3)',
   });
 });
 
@@ -2682,6 +3139,22 @@ function sameAddress(a, b) {
     a.postal_code === b.postal_code
   );
 }
+
+// خطاهای JSON نامعتبر (مثلاً از Torob API) باید پاسخ JSON با کد ۴۰۰ بگیرند.
+app.use((err, req, res, next) => {
+  if (res.headersSent) return next(err);
+  if (
+    err &&
+    (err.type === 'entity.parse.failed' ||
+      (err instanceof SyntaxError && err.status === 400))
+  ) {
+    return res.status(400).json({ error: 'invalid JSON request body' });
+  }
+  console.error('Unhandled error:', err);
+  return res.status(err && err.status ? err.status : 500).json({
+    error: 'internal server error',
+  });
+});
 
 // ---------- شروع ----------
 function onListening() {
