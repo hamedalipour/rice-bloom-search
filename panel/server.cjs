@@ -2474,7 +2474,9 @@ app.post('/api/payment/request', paymentRateLimit, async (req, res) => {
 // ---- تایید پرداخت: منطق مشترک برای callback گیت‌وی و درخواست دستی ----
 async function verifyAuthority(authority) {
   const found = await updateOrders((orders) => {
-    const order = orders.find((o) => o.authority === authority);
+    const order = orders.find(
+      (o) => o.authority === authority && o.payment_gateway !== 'torobpay',
+    );
     if (!order) return { missing: true };
     if (order.status === 'paid') return { order, alreadyPaid: true };
     return { order };
@@ -2530,7 +2532,9 @@ async function verifyAuthority(authority) {
   const paid = code === 100 || code === 101;
 
   await updateOrders((orders) => {
-    const target = orders.find((o) => o.authority === authority);
+    const target = orders.find(
+      (o) => o.authority === authority && o.payment_gateway !== 'torobpay',
+    );
     if (!target) return;
     target.updated_at = new Date().toISOString();
     if (paid) {
@@ -2591,7 +2595,9 @@ app.get('/api/payment/verify', async (req, res) => {
 
   if (status && status.toUpperCase() !== 'OK') {
     await updateOrders((orders) => {
-      const order = orders.find((o) => o.authority === authority);
+      const order = orders.find(
+        (o) => o.authority === authority && o.payment_gateway !== 'torobpay',
+      );
       if (order && order.status === 'pending') {
         order.status = 'canceled';
         order.updated_at = new Date().toISOString();
@@ -2988,6 +2994,18 @@ app.post(
         if (current.status === 'paid') {
           return { alreadyPaid: true, order: { ...current } };
         }
+        if (current.status === 'failed') {
+          return { error: 'failed', failed: true, order: { ...current } };
+        }
+        const authority =
+          typeof current.authority === 'string' ? current.authority.trim() : '';
+        if (!authority) {
+          return {
+            error: 'missing-authority',
+            missingAuthority: true,
+            order: { ...current },
+          };
+        }
         const now = Date.now();
         const startedAt = current.verify_started_at
           ? Date.parse(current.verify_started_at)
@@ -3005,6 +3023,10 @@ app.post(
 
       if (!claim || claim.missing) {
         return torobPayCheckoutRedirect(res, 'fail');
+      }
+
+      if (claim.failed || claim.missingAuthority) {
+        return torobPayCheckoutRedirect(res, 'fail', claim.order);
       }
 
       if (claim.alreadyPaid) {
