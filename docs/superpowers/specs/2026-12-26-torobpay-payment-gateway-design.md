@@ -105,7 +105,7 @@
 
 - `POST /api/payment/torobpay/callback` با `express.urlencoded({ extended: false })` مخصوص همین route (middleware JSON سراسری نباید مانع شود). بدون نیاز به احراز هویت/CORS چون از سرور ترب‌پی می‌آید.
 - ورودی: `transactionId`، `state`، `amount` (form-urlencoded).
-- پیدا کردن سفارش فقط با `payment_gateway === 'torobpay'` و `gateway_transaction_id === transactionId`؛ عدم تطابق `amount` فقط لاگ می‌شود و ملاک نیست.
+- پیدا کردن سفارش فقط با `payment_gateway === 'torobpay'` و `gateway_transaction_id === transactionId`؛ `amount` باید موجود و برابر `order.amount * 10` (ریال) باشد؛ در غیر این صورت بدون تماس با verify/status و بدون تغییر سفارش به ریدایرکت `payment=fail` پاسخ داده می‌شود (مقدار مغایر فقط لاگ می‌شود و ملاک paid/failed شدن نیست).
 - اگر سفارش پیدا نشد → `302` به `${frontendBase()}/checkout/?payment=fail`.
 - اگر سفارش از قبل `paid` است → بدون اطلاع‌رسانی تکراری، `302` به صفحهٔ موفقیت (idempotent). اگر `settlement_status` هنوز `settled` نیست، یک تلاش best-effort برای settle مجاز است.
 - اگر `state !== "OK"`:

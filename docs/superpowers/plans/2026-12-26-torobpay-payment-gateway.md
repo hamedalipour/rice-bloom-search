@@ -239,7 +239,7 @@ Expected: callback tests FAIL with 404 / order not paid.
 - [ ] **Step 3: Implement callback, settle and reconcile**
 
 - Add `app.post('/api/payment/torobpay/callback', express.urlencoded({ extended: false }), async (req,res) => { ... })` (must be after global express.json, which ignores urlencoded). Parse `transactionId`, `state`, `amount` from `req.body`; trim strings. Find order ONLY where `payment_gateway === 'torobpay' && gateway_transaction_id === transactionId`; mismatch/missing → `302 ${frontendBase()}/checkout/?payment=fail`.
-- Redirect helper uses `URLSearchParams`; success: `payment=success&code=<tracking_code>&ref=<ref_id>`; fail: `payment=fail&code=<tracking_code>`; pending: `payment=pending&code=<tracking_code>`; never include authority/token. `amount` is logged only if it differs from `order.amount*10`.
+- Redirect helper uses `URLSearchParams`; success: `payment=success&code=<tracking_code>&ref=<ref_id>`; fail: `payment=fail&code=<tracking_code>`; pending: `payment=pending&code=<tracking_code>`; never include authority/token. After finding the order, require `amount` present and numerically equal to `order.amount*10`; otherwise log the mismatch and redirect `payment=fail` before claiming, calling verify/status or mutating the order.
 - `state !== 'OK'`: if order pending → mark failed; redirect fail. Skip upstream.
 - `state === 'OK'`: atomically inspect/claim in `updateOrders`:
   - already paid → redirect success (if `settlement_status !== 'settled'` optionally call `settleTorobPayOrder` best-effort).
