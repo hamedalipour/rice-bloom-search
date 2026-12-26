@@ -129,6 +129,12 @@ ADMIN_PASS=<strong-password>
 ADMIN_ALLOW_IPS=
 CORS_ORIGINS=https://atre-shalizar.ir,https://www.atre-shalizar.ir
 ALLOW_GIT_PUBLISH=true
+TOROBPAY_CLIENT_ID=<torobpay-client-id>
+TOROBPAY_CLIENT_SECRET=<torobpay-client-secret>
+TOROBPAY_USERNAME=<torobpay-username>
+TOROBPAY_PASSWORD=<torobpay-password>
+TOROBPAY_ENABLED=true
+TOROBPAY_BASE_URL=https://cpg.torobpay.com
 ```
 
 > `NODE_ENV=production` باعث می‌شود اگر `ADMIN_PASS` خالی باشد، اپ عمداً بالا نیاید.
@@ -151,6 +157,12 @@ ADMIN_USER=admin
 ADMIN_PASS=یک-رمز-قوی
 CORS_ORIGINS=https://atre-shalizar.ir,https://www.atre-shalizar.ir
 ALLOW_GIT_PUBLISH=false
+TOROBPAY_CLIENT_ID=
+TOROBPAY_CLIENT_SECRET=
+TOROBPAY_USERNAME=
+TOROBPAY_PASSWORD=
+TOROBPAY_ENABLED=true
+TOROBPAY_BASE_URL=https://cpg.torobpay.com
 EOF
 chmod 600 ~/apps/atre-api/.env
 ```
@@ -158,6 +170,15 @@ chmod 600 ~/apps/atre-api/.env
 > تجربه: ویرایش Environment Variables از UI در چند نوبت با بازسازی اپ از دست رفت و
 > باعث ری‌استارت ناخواسته شد؛ فایل `.env` پایدارتر است. این فایل هم با قواعد
 > امنیتی `.htaccess` (بخش ۲.۵) از دسترس عمومی خارج می‌شود.
+
+> **درگاه تورب‌پی (TorobPay):** مقادیر `TOROBPAY_*` فقط سمت سرور استفاده می‌شوند؛
+> هرگز آن‌ها را در فرانت‌اند یا گیت قرار ندهید و فقط در `.env` سرور (یا
+> Environment Variables) نگه دارید. درگاه تنها وقتی فعال می‌شود که هر چهار مقدار
+> `TOROBPAY_CLIENT_ID`، `TOROBPAY_CLIENT_SECRET`، `TOROBPAY_USERNAME` و
+> `TOROBPAY_PASSWORD` تنظیم شده باشند؛ اگر یکی خالی باشد غیرفعال می‌ماند. تنها مقدار
+> دقیق `TOROBPAY_ENABLED=false` درگاه را غیرفعال می‌کند. آدرس بازگشت (callback) که
+> باید در پنل تورب‌پی ثبت شود:
+> `https://api.atre-shalizar.ir/api/payment/torobpay/callback`
 
 ### ۲.۴) ری‌استارت و SSL
 

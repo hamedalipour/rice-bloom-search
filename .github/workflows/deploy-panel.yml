@@ -1,12 +1,13 @@
 name: Deploy panel API (FTP)
 
-# به‌روزرسانی panel/server.cjs روی اپ Node زیردامنه api.atre-shalizar.ir
+# به‌روزرسانی panel/server.cjs و panel/torobpay.cjs روی اپ Node زیردامنه api.atre-shalizar.ir
 # (فقط وقتی فایل‌های پنل تغییر کنند یا دستی اجرا شود)
 on:
   push:
     branches: ["main"]
     paths:
       - "panel/server.cjs"
+      - "panel/torobpay.cjs"
       - "panel/package.json"
       - "panel/package-lock.json"
       - "src/data/products.json"
@@ -39,11 +40,12 @@ jobs:
             exit 1
           fi
           node --check panel/server.cjs
+          node --check panel/torobpay.cjs
 
       - name: Install lftp
         run: sudo apt-get update -qq && sudo apt-get install -y -qq lftp
 
-      - name: Upload panel/server.cjs and restart Passenger
+      - name: Upload panel/server.cjs and panel/torobpay.cjs and restart Passenger
         run: |
           set -euo pipefail
           echo "restart $(date -u +%s)" > /tmp/restart.txt
@@ -55,6 +57,7 @@ jobs:
             set net:max-retries 3;
             set cmd:fail-exit yes;
             put panel/server.cjs -o /apps/atre-api/panel/server.cjs;
+            put panel/torobpay.cjs -o /apps/atre-api/panel/torobpay.cjs;
             put src/data/products.json -o /apps/atre-api/src/data/products.json;
             put /tmp/restart.txt -o /apps/atre-api/panel/tmp/restart.txt;
             bye;
