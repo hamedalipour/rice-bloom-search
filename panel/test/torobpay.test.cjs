@@ -865,3 +865,732 @@ test('unconfigured torobpay request returns 503', async (t) => {
   assert.equal(readOrders(srv).length, 0);
   assert.equal(mock.requests.length, 0);
 });
+
+// ---- Task 4: TorobPay callback, settlement, idempotency and reconciliation ----
+
+const T4_MOBILE = CHECKOUT_BODY.customer_mobile;
+
+async function startWebhookMock() {
+  const received = [];
+  const server = http.createServer(async (req, res) => {
+    let raw = '';
+    for await (const chunk of req) raw += chunk;
+    received.push({ method: req.method, url: req.url, raw, headers: req.headers });
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end('{"ok":true}');
+  });
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  const { port } = server.address();
+  return {
+    url: `http://127.0.0.1:${port}/webhook`,
+    received,
+    count() {
+      return received.length;
+    },
+    async close() {
+      server.closeAllConnections?.();
+      await new Promise((resolve) => server.close(resolve));
+    },
+  };
+}
+
+function setupTask4Mock(mock) {
+  const token = jwtWithExp(3600);
+  const handlers = {
+    verify: () => ({
+      body: { successful: true, response: { transactionId: 'torob-ref-1' } },
+    }),
+    settle: () => ({
+      body: { successful: true, response: { transactionId: 'txn-settle' } },
+    }),
+    status: () => ({
+      body: {
+        successful: true,
+        response: { status: 'PENDING', amount: 0, transactionId: null },
+      },
+    }),
+  };
+  mock.setHandler(async (req) => {
+    if (req.path === '/api/online/v1/oauth/token') {
+      return { body: { access_token: token } };
+    }
+    if (req.path === '/api/online/payment/v1/token') {
+      const txn =
+        req.json && req.json.transactionId
+          ? String(req.json.transactionId)
+          : 'txn';
+      return {
+        body: {
+          successful: true,
+          response: {
+            paymentToken: `pay-tok-${txn}`,
+            paymentPageUrl: `https://cpg.example/pay/pay-tok-${txn}`,
+          },
+        },
+      };
+    }
+    if (req.path === '/api/online/payment/v1/verify') {
+      return handlers.verify(req);
+    }
+    if (req.path === '/api/online/payment/v1/settle') {
+      return handlers.settle(req);
+    }
+    if (req.path === '/api/online/payment/v1/status') {
+      return handlers.status(req);
+    }
+    return { status: 404, body: {} };
+  });
+  return { token, handlers };
+}
+
+async function startTask4Server(t, port, mock, webhook) {
+  const srv = await startServer({
+    port,
+    env: {
+      ...TOROBPAY_ENV,
+      TOROBPAY_BASE_URL: mock.baseUrl,
+      ORDER_WEBHOOK_URL: webhook.url,
+      TELEGRAM_BOT_TOKEN: '',
+      TELEGRAM_CHAT_ID: '',
+      BALE_BOT_TOKEN: '',
+      BALE_CHAT_ID: '',
+    },
+  });
+  t.after(() => srv.stop());
+  return srv;
+}
+
+async function waitFor(predicate, timeoutMs = 2000, intervalMs = 25) {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const value = await predicate();
+    if (value) return value;
+    if (Date.now() >= deadline) return value;
+    await sleep(intervalMs);
+  }
+}
+
+async function postTorobPayCallback(base, fields) {
+  return postTorobPayCallbackRaw(base, {
+    contentType: 'application/x-www-form-urlencoded',
+    body: new URLSearchParams(fields).toString(),
+  });
+}
+
+async function postTorobPayCallbackRaw(base, { contentType, body }) {
+  const headers = contentType ? { 'Content-Type': contentType } : {};
+  const res = await fetch(`${base}/api/payment/torobpay/callback`, {
+    method: 'POST',
+    headers,
+    body,
+    redirect: 'manual',
+  });
+  return { status: res.status, location: res.headers.get('location') || '' };
+}
+
+async function createTorobPayOrder(base, overrides = {}) {
+  const res = await postPaymentRequest(base, {
+    ...CHECKOUT_BODY,
+    gateway: 'torobpay',
+    ...overrides,
+  });
+  assert.equal(res.status, 200);
+  assert.equal(res.json.ok, true);
+  return {
+    orderId: res.json.orderId,
+    trackingCode: String(res.json.trackingCode),
+    authority: res.json.authority,
+  };
+}
+
+test('OK callback verifies settles marks paid and redirects without token', async (t) => {
+  const mock = await startMock();
+  t.after(() => mock.close());
+  const webhook = await startWebhookMock();
+  t.after(() => webhook.close());
+  const ctl = setupTask4Mock(mock);
+  const srv = await startTask4Server(t, 3940, mock, webhook);
+
+  const created = await createTorobPayOrder(srv.base);
+  const orderBefore = readOrders(srv).find((o) => o.id === created.orderId);
+  assert.equal(orderBefore.status, 'pending');
+  assert.equal(orderBefore.authority, `pay-tok-${created.trackingCode}`);
+  const rial = String(orderBefore.amount * 10);
+
+  const res = await postTorobPayCallback(srv.base, {
+    transactionId: created.trackingCode,
+    state: 'OK',
+    amount: rial,
+  });
+  assert.equal(res.status, 302);
+  const url = new URL(res.location);
+  assert.equal(
+    url.origin + url.pathname,
+    'https://shop.example.test/checkout/',
+  );
+  assert.equal(url.searchParams.get('payment'), 'success');
+  assert.equal(url.searchParams.get('code'), created.trackingCode);
+  assert.equal(url.searchParams.get('ref'), 'torob-ref-1');
+  assert.ok(!res.location.includes('pay-tok-'), 'token must not be in redirect');
+  assert.ok(
+    !res.location.includes(orderBefore.authority),
+    'authority must not be in redirect',
+  );
+
+  const order = readOrders(srv).find((o) => o.id === created.orderId);
+  assert.equal(order.status, 'paid');
+  assert.equal(order.ref_id, 'torob-ref-1');
+  assert.equal(order.settlement_status, 'settled');
+  assert.ok(order.paid_at);
+  assert.ok(order.settled_at);
+  assert.equal(order.verify_started_at ?? null, null);
+
+  await waitFor(() => (webhook.count() >= 1 ? true : false), 2000);
+  assert.equal(webhook.count(), 1);
+  assert.equal(mock.count('/api/online/payment/v1/verify'), 1);
+  assert.equal(mock.count('/api/online/payment/v1/settle'), 1);
+  assert.deepEqual(
+    mock.calls('/api/online/payment/v1/verify')[0].json,
+    { paymentToken: orderBefore.authority },
+  );
+  assert.deepEqual(
+    mock.calls('/api/online/payment/v1/settle')[0].json,
+    { paymentToken: orderBefore.authority },
+  );
+
+  const logs = srv.logs();
+  assert.ok(!logs.includes(orderBefore.authority), 'authority must not be logged');
+  assert.ok(!logs.includes(ctl.token), 'access token must not be logged');
+});
+
+test('duplicate OK callback is idempotent', async (t) => {
+  const mock = await startMock();
+  t.after(() => mock.close());
+  const webhook = await startWebhookMock();
+  t.after(() => webhook.close());
+  setupTask4Mock(mock);
+  const srv = await startTask4Server(t, 3941, mock, webhook);
+
+  const created = await createTorobPayOrder(srv.base);
+  const orderBefore = readOrders(srv).find((o) => o.id === created.orderId);
+  const rial = String(orderBefore.amount * 10);
+  const fields = {
+    transactionId: created.trackingCode,
+    state: 'OK',
+    amount: rial,
+  };
+
+  const first = await postTorobPayCallback(srv.base, fields);
+  assert.equal(first.status, 302);
+  assert.equal(new URL(first.location).searchParams.get('payment'), 'success');
+  await waitFor(() => (webhook.count() >= 1 ? true : false), 2000);
+  assert.equal(webhook.count(), 1);
+
+  const second = await postTorobPayCallback(srv.base, fields);
+  assert.equal(second.status, 302);
+  const url = new URL(second.location);
+  assert.equal(url.searchParams.get('payment'), 'success');
+  assert.equal(url.searchParams.get('code'), created.trackingCode);
+  assert.equal(url.searchParams.get('ref'), 'torob-ref-1');
+  assert.ok(!second.location.includes('pay-tok-'));
+
+  await sleep(150);
+  assert.equal(mock.count('/api/online/payment/v1/verify'), 1);
+  assert.equal(mock.count('/api/online/payment/v1/settle'), 1);
+  assert.equal(webhook.count(), 1);
+});
+
+test('FAILED callback marks order failed without verify', async (t) => {
+  const mock = await startMock();
+  t.after(() => mock.close());
+  const webhook = await startWebhookMock();
+  t.after(() => webhook.close());
+  setupTask4Mock(mock);
+  const srv = await startTask4Server(t, 3942, mock, webhook);
+
+  const created = await createTorobPayOrder(srv.base);
+  const orderBefore = readOrders(srv).find((o) => o.id === created.orderId);
+
+  const res = await postTorobPayCallback(srv.base, {
+    transactionId: created.trackingCode,
+    state: 'FAILED',
+    amount: String(orderBefore.amount * 10),
+  });
+  assert.equal(res.status, 302);
+  const url = new URL(res.location);
+  assert.equal(
+    url.origin + url.pathname,
+    'https://shop.example.test/checkout/',
+  );
+  assert.equal(url.searchParams.get('payment'), 'fail');
+  assert.equal(url.searchParams.get('code'), created.trackingCode);
+  assert.equal(url.searchParams.get('ref'), null);
+  assert.ok(!res.location.includes('pay-tok-'));
+  assert.ok(!res.location.includes(orderBefore.authority));
+
+  const order = readOrders(srv).find((o) => o.id === created.orderId);
+  assert.equal(order.status, 'failed');
+  assert.equal(mock.count('/api/online/payment/v1/verify'), 0);
+  assert.equal(mock.count('/api/online/payment/v1/settle'), 0);
+  assert.equal(mock.count('/api/online/payment/v1/status'), 0);
+  await sleep(100);
+  assert.equal(webhook.count(), 0);
+});
+
+test('unknown transactionId redirects fail without upstream calls', async (t) => {
+  const mock = await startMock();
+  t.after(() => mock.close());
+  const webhook = await startWebhookMock();
+  t.after(() => webhook.close());
+  setupTask4Mock(mock);
+  const srv = await startTask4Server(t, 3943, mock, webhook);
+
+  const created = await createTorobPayOrder(srv.base);
+  const unknown =
+    created.trackingCode === '10000000' ? '10000001' : '10000000';
+  const before = readOrders(srv);
+
+  const res = await postTorobPayCallback(srv.base, {
+    transactionId: unknown,
+    state: 'OK',
+    amount: '1',
+  });
+  assert.equal(res.status, 302);
+  const url = new URL(res.location);
+  assert.equal(
+    url.origin + url.pathname,
+    'https://shop.example.test/checkout/',
+  );
+  assert.equal(url.searchParams.get('payment'), 'fail');
+  assert.equal(url.searchParams.get('code'), null);
+  assert.ok(!res.location.includes('pay-tok-'));
+
+  assert.equal(mock.count('/api/online/payment/v1/verify'), 0);
+  assert.equal(mock.count('/api/online/payment/v1/settle'), 0);
+  assert.equal(mock.count('/api/online/payment/v1/status'), 0);
+  assert.deepEqual(readOrders(srv), before);
+  assert.equal(
+    readOrders(srv).find((o) => o.id === created.orderId).status,
+    'pending',
+  );
+});
+
+test('malformed callbacks redirect fail without upstream calls', async (t) => {
+  const mock = await startMock();
+  t.after(() => mock.close());
+  const webhook = await startWebhookMock();
+  t.after(() => webhook.close());
+  setupTask4Mock(mock);
+  const srv = await startTask4Server(t, 3944, mock, webhook);
+
+  const created = await createTorobPayOrder(srv.base);
+  const before = readOrders(srv);
+  const orderBefore = before.find((o) => o.id === created.orderId);
+  const rial = String(orderBefore.amount * 10);
+
+  const cases = [
+    {
+      name: 'json body',
+      contentType: 'application/json',
+      body: JSON.stringify({
+        transactionId: created.trackingCode,
+        state: 'OK',
+        amount: rial,
+      }),
+    },
+    {
+      name: 'malformed json body',
+      contentType: 'application/json',
+      body: '{"transactionId":',
+    },
+    {
+      name: 'urlencoded missing transactionId',
+      contentType: 'application/x-www-form-urlencoded',
+      body: new URLSearchParams({ state: 'OK' }).toString(),
+    },
+    {
+      name: 'urlencoded missing state',
+      contentType: 'application/x-www-form-urlencoded',
+      body: new URLSearchParams({ transactionId: created.trackingCode }).toString(),
+    },
+    {
+      name: 'urlencoded empty state',
+      contentType: 'application/x-www-form-urlencoded',
+      body: new URLSearchParams({
+        transactionId: created.trackingCode,
+        state: '',
+      }).toString(),
+    },
+  ];
+
+  for (const c of cases) {
+    const res = await postTorobPayCallbackRaw(srv.base, c);
+    assert.equal(res.status, 302, c.name);
+    const url = new URL(res.location);
+    assert.equal(
+      url.origin + url.pathname,
+      'https://shop.example.test/checkout/',
+      c.name,
+    );
+    assert.equal(url.searchParams.get('payment'), 'fail', c.name);
+    assert.equal(url.searchParams.get('code'), null, c.name);
+    assert.equal(url.searchParams.get('ref'), null, c.name);
+    assert.ok(!res.location.includes('pay-tok-'), c.name);
+  }
+
+  assert.equal(mock.count('/api/online/payment/v1/verify'), 0);
+  assert.equal(mock.count('/api/online/payment/v1/settle'), 0);
+  assert.equal(mock.count('/api/online/payment/v1/status'), 0);
+  assert.deepEqual(readOrders(srv), before);
+});
+
+test('definitive verify rejection marks failed', async (t) => {
+  const mock = await startMock();
+  t.after(() => mock.close());
+  const webhook = await startWebhookMock();
+  t.after(() => webhook.close());
+  const ctl = setupTask4Mock(mock);
+  const failure = () => ({
+    status: 400,
+    body: {
+      successful: false,
+      error: { code: 1005, message: 'transaction not found' },
+    },
+  });
+  ctl.handlers.verify = failure;
+  ctl.handlers.status = failure;
+  const srv = await startTask4Server(t, 3945, mock, webhook);
+
+  const created = await createTorobPayOrder(srv.base);
+  const orderBefore = readOrders(srv).find((o) => o.id === created.orderId);
+
+  const res = await postTorobPayCallback(srv.base, {
+    transactionId: created.trackingCode,
+    state: 'OK',
+    amount: String(orderBefore.amount * 10),
+  });
+  assert.equal(res.status, 302);
+  const url = new URL(res.location);
+  assert.equal(url.searchParams.get('payment'), 'fail');
+  assert.equal(url.searchParams.get('code'), created.trackingCode);
+  assert.ok(!res.location.includes('pay-tok-'));
+
+  const order = readOrders(srv).find((o) => o.id === created.orderId);
+  assert.equal(order.status, 'failed');
+  assert.equal(order.verify_code, 1005);
+  assert.ok(
+    typeof order.fail_message === 'string' && order.fail_message.length > 0,
+  );
+  assert.ok(
+    typeof order.verify_error === 'string' && order.verify_error.length > 0,
+  );
+  assert.equal(order.verify_started_at ?? null, null);
+  assert.equal(mock.count('/api/online/payment/v1/verify'), 1);
+  assert.equal(mock.count('/api/online/payment/v1/status'), 1);
+  assert.equal(mock.count('/api/online/payment/v1/settle'), 0);
+  await sleep(100);
+  assert.equal(webhook.count(), 0);
+});
+
+test('verify 1053 with upstream status SETTLE marks paid', async (t) => {
+  const mock = await startMock();
+  t.after(() => mock.close());
+  const webhook = await startWebhookMock();
+  t.after(() => webhook.close());
+  const ctl = setupTask4Mock(mock);
+  ctl.handlers.verify = () => ({
+    status: 400,
+    body: {
+      successful: false,
+      error: { code: 1053, message: 'transaction pending' },
+    },
+  });
+  const srv = await startTask4Server(t, 3946, mock, webhook);
+
+  const created = await createTorobPayOrder(srv.base);
+  const orderBefore = readOrders(srv).find((o) => o.id === created.orderId);
+  ctl.handlers.status = () => ({
+    body: {
+      successful: true,
+      response: {
+        status: 'SETTLE',
+        amount: orderBefore.amount * 10,
+        transactionId: 'torob-ref-2',
+      },
+    },
+  });
+
+  const res = await postTorobPayCallback(srv.base, {
+    transactionId: created.trackingCode,
+    state: 'OK',
+    amount: String(orderBefore.amount * 10),
+  });
+  assert.equal(res.status, 302);
+  const url = new URL(res.location);
+  assert.equal(url.searchParams.get('payment'), 'success');
+  assert.equal(url.searchParams.get('code'), created.trackingCode);
+  assert.equal(url.searchParams.get('ref'), 'torob-ref-2');
+  assert.ok(!res.location.includes('pay-tok-'));
+
+  const order = readOrders(srv).find((o) => o.id === created.orderId);
+  assert.equal(order.status, 'paid');
+  assert.equal(order.ref_id, 'torob-ref-2');
+  assert.equal(order.settlement_status, 'settled');
+  assert.ok(order.settled_at);
+  assert.equal(order.verify_started_at ?? null, null);
+  assert.equal(mock.count('/api/online/payment/v1/verify'), 1);
+  assert.equal(mock.count('/api/online/payment/v1/status'), 1);
+  assert.equal(mock.count('/api/online/payment/v1/settle'), 0);
+  await waitFor(() => (webhook.count() >= 1 ? true : false), 2000);
+  assert.equal(webhook.count(), 1);
+});
+
+test('ambiguous verify leaves pending and lazy track reconciles to paid', async (t) => {
+  const mock = await startMock();
+  t.after(() => mock.close());
+  const webhook = await startWebhookMock();
+  t.after(() => webhook.close());
+  const ctl = setupTask4Mock(mock);
+  const unavailable = () => ({
+    status: 503,
+    body: {
+      successful: false,
+      error: { code: 503, message: 'service unavailable' },
+    },
+  });
+  ctl.handlers.verify = unavailable;
+  ctl.handlers.status = unavailable;
+  const srv = await startTask4Server(t, 3947, mock, webhook);
+
+  const created = await createTorobPayOrder(srv.base);
+  const orderBefore = readOrders(srv).find((o) => o.id === created.orderId);
+
+  const res = await postTorobPayCallback(srv.base, {
+    transactionId: created.trackingCode,
+    state: 'OK',
+    amount: String(orderBefore.amount * 10),
+  });
+  assert.equal(res.status, 302);
+  const url = new URL(res.location);
+  assert.equal(url.searchParams.get('payment'), 'pending');
+  assert.equal(url.searchParams.get('code'), created.trackingCode);
+  assert.equal(url.searchParams.get('ref'), null);
+  assert.ok(!res.location.includes('pay-tok-'));
+  assert.ok(!res.location.includes(orderBefore.authority));
+
+  let order = readOrders(srv).find((o) => o.id === created.orderId);
+  assert.equal(order.status, 'pending');
+  assert.ok(
+    typeof order.verify_error === 'string' && order.verify_error.length > 0,
+  );
+  assert.equal(order.verify_started_at ?? null, null);
+  assert.equal(mock.count('/api/online/payment/v1/verify'), 1);
+  const statusAfterCallback = mock.count('/api/online/payment/v1/status');
+  assert.equal(statusAfterCallback, 1);
+
+  ctl.handlers.status = () => ({
+    body: {
+      successful: true,
+      response: {
+        status: 'SETTLE',
+        amount: orderBefore.amount * 10,
+        transactionId: 'torob-ref-3',
+      },
+    },
+  });
+
+  const trackUrl = `${srv.base}/api/orders/track?code=${encodeURIComponent(
+    created.trackingCode,
+  )}&mobile=${encodeURIComponent(T4_MOBILE)}`;
+  const track = await fetch(trackUrl);
+  assert.equal(track.status, 200);
+  const trackText = await track.text();
+  const trackJson = JSON.parse(trackText);
+  assert.equal(trackJson.ok, true);
+  assert.equal(trackJson.order.status, 'paid');
+  assert.ok(!trackText.includes('pay-tok-'));
+  assert.ok(!trackText.includes('"authority"'));
+  assert.ok(!trackText.includes('payment_token'));
+  assert.ok(!trackText.includes('gateway_transaction_id'));
+
+  order = readOrders(srv).find((o) => o.id === created.orderId);
+  assert.equal(order.status, 'paid');
+  assert.equal(order.ref_id, 'torob-ref-3');
+  assert.equal(order.settlement_status, 'settled');
+  assert.equal(mock.count('/api/online/payment/v1/verify'), 1);
+  assert.equal(
+    mock.count('/api/online/payment/v1/status'),
+    statusAfterCallback + 1,
+  );
+  assert.equal(mock.count('/api/online/payment/v1/settle'), 0);
+  await waitFor(() => (webhook.count() >= 1 ? true : false), 2000);
+  assert.equal(webhook.count(), 1);
+
+  const track2 = await fetch(trackUrl);
+  assert.equal(track2.status, 200);
+  const track2Json = await track2.json();
+  assert.equal(track2Json.order.status, 'paid');
+  assert.equal(
+    mock.count('/api/online/payment/v1/status'),
+    statusAfterCallback + 1,
+  );
+});
+
+test('settle failure keeps order paid with failed settlement', async (t) => {
+  const mock = await startMock();
+  t.after(() => mock.close());
+  const webhook = await startWebhookMock();
+  t.after(() => webhook.close());
+  const ctl = setupTask4Mock(mock);
+  ctl.handlers.settle = () => ({
+    status: 500,
+    body: {
+      successful: false,
+      error: { code: 500, message: 'settle unavailable' },
+    },
+  });
+  const srv = await startTask4Server(t, 3948, mock, webhook);
+
+  const created = await createTorobPayOrder(srv.base);
+  const orderBefore = readOrders(srv).find((o) => o.id === created.orderId);
+
+  const res = await postTorobPayCallback(srv.base, {
+    transactionId: created.trackingCode,
+    state: 'OK',
+    amount: String(orderBefore.amount * 10),
+  });
+  assert.equal(res.status, 302);
+  const url = new URL(res.location);
+  assert.equal(url.searchParams.get('payment'), 'success');
+  assert.equal(url.searchParams.get('code'), created.trackingCode);
+  assert.equal(url.searchParams.get('ref'), 'torob-ref-1');
+  assert.ok(!res.location.includes('pay-tok-'));
+
+  const order = readOrders(srv).find((o) => o.id === created.orderId);
+  assert.equal(order.status, 'paid');
+  assert.equal(order.ref_id, 'torob-ref-1');
+  assert.equal(order.settlement_status, 'failed');
+  assert.ok(
+    typeof order.settle_error === 'string' && order.settle_error.length > 0,
+  );
+  assert.equal(order.settled_at ?? null, null);
+  assert.equal(order.verify_started_at ?? null, null);
+  assert.ok(mock.count('/api/online/payment/v1/settle') >= 1);
+  assert.equal(mock.count('/api/online/payment/v1/verify'), 1);
+  await waitFor(() => (webhook.count() >= 1 ? true : false), 2000);
+  assert.equal(webhook.count(), 1);
+});
+
+test('concurrent OK callbacks wait and both redirect success', async (t) => {
+  const mock = await startMock();
+  t.after(() => mock.close());
+  const webhook = await startWebhookMock();
+  t.after(() => webhook.close());
+  const ctl = setupTask4Mock(mock);
+  let releaseVerify;
+  const gate = new Promise((resolve) => {
+    releaseVerify = resolve;
+  });
+  ctl.handlers.verify = async () => {
+    await gate;
+    return {
+      body: {
+        successful: true,
+        response: { transactionId: 'torob-ref-concurrent' },
+      },
+    };
+  };
+  const srv = await startTask4Server(t, 3949, mock, webhook);
+
+  const created = await createTorobPayOrder(srv.base);
+  const orderBefore = readOrders(srv).find((o) => o.id === created.orderId);
+  const fields = {
+    transactionId: created.trackingCode,
+    state: 'OK',
+    amount: String(orderBefore.amount * 10),
+  };
+
+  const firstPromise = postTorobPayCallback(srv.base, fields);
+  const verifyStarted = await waitFor(
+    () => (mock.count('/api/online/payment/v1/verify') >= 1 ? true : false),
+    2000,
+  );
+  assert.equal(verifyStarted, true);
+  const secondPromise = postTorobPayCallback(srv.base, fields);
+  await sleep(150);
+  releaseVerify();
+
+  const [first, second] = await Promise.all([firstPromise, secondPromise]);
+  for (const res of [first, second]) {
+    assert.equal(res.status, 302);
+    const url = new URL(res.location);
+    assert.equal(
+      url.origin + url.pathname,
+      'https://shop.example.test/checkout/',
+    );
+    assert.equal(url.searchParams.get('payment'), 'success');
+    assert.equal(url.searchParams.get('code'), created.trackingCode);
+    assert.equal(url.searchParams.get('ref'), 'torob-ref-concurrent');
+    assert.ok(!res.location.includes('pay-tok-'));
+  }
+
+  assert.equal(mock.count('/api/online/payment/v1/verify'), 1);
+  assert.equal(mock.count('/api/online/payment/v1/settle'), 1);
+  await waitFor(() => (webhook.count() >= 1 ? true : false), 2000);
+  await sleep(150);
+  assert.equal(webhook.count(), 1);
+  const order = readOrders(srv).find((o) => o.id === created.orderId);
+  assert.equal(order.status, 'paid');
+  assert.equal(order.ref_id, 'torob-ref-concurrent');
+  assert.equal(order.settlement_status, 'settled');
+  assert.equal(order.verify_started_at ?? null, null);
+});
+
+test('public track/pending response does not leak token fields', async (t) => {
+  const mock = await startMock();
+  t.after(() => mock.close());
+  const webhook = await startWebhookMock();
+  t.after(() => webhook.close());
+  const ctl = setupTask4Mock(mock);
+  ctl.handlers.status = () => ({
+    body: {
+      successful: true,
+      response: { status: 'PENDING', amount: 0, transactionId: null },
+    },
+  });
+  const srv = await startTask4Server(t, 3950, mock, webhook);
+
+  const created = await createTorobPayOrder(srv.base);
+  const orderBefore = readOrders(srv).find((o) => o.id === created.orderId);
+  const trackUrl = `${srv.base}/api/orders/track?code=${encodeURIComponent(
+    created.trackingCode,
+  )}&mobile=${encodeURIComponent(T4_MOBILE)}`;
+
+  const res = await fetch(trackUrl);
+  assert.equal(res.status, 200);
+  const text = await res.text();
+  const json = JSON.parse(text);
+  assert.equal(json.ok, true);
+  assert.equal(json.order.status, 'pending');
+  assert.equal(json.order.authority, undefined);
+  assert.equal(json.order.payment_token, undefined);
+  assert.equal(json.order.gateway_transaction_id, undefined);
+  assert.ok(!text.includes(orderBefore.authority));
+  assert.ok(!text.includes('pay-tok-'));
+  assert.ok(!text.includes('"authority"'));
+  assert.ok(!text.includes('payment_token'));
+  assert.ok(!text.includes('gateway_transaction_id'));
+  assert.equal(mock.count('/api/online/payment/v1/status'), 1);
+  assert.equal(mock.count('/api/online/payment/v1/verify'), 0);
+
+  const res2 = await fetch(trackUrl);
+  assert.equal(res2.status, 200);
+  const json2 = await res2.json();
+  assert.equal(json2.order.status, 'pending');
+  assert.equal(mock.count('/api/online/payment/v1/status'), 1);
+  const order = readOrders(srv).find((o) => o.id === created.orderId);
+  assert.ok(order.last_reconciled_at);
+});

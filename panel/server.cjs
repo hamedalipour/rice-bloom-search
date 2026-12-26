@@ -2633,9 +2633,584 @@ app.post('/api/payment/verify', paymentRateLimit, async (req, res) => {
   }
 });
 
-// ---- لیست سفارشات (برای مراجع admin) ----
-app.get('/api/orders', (_req, res) => {
+// ---- ترب‌پی: callback، تایید/تسویه، ایدمپوتنسی و تطبیق تنبل ----
+const TOROBPAY_VERIFY_CLAIM_TTL_MS = 2 * 60 * 1000;
+const TOROBPAY_RECONCILE_THROTTLE_MS = 60 * 1000;
+const TOROBPAY_RECONCILE_STATUS_TIMEOUT_MS = 4000;
+
+function isDefinitiveTorobPayVerifyCode(code) {
+  return [1005, 1007, 1048, 1099].includes(Number(code));
+}
+
+function torobPayErrorText(error, fallback = 'پرداخت ناموفق بود') {
+  if (error && typeof error.message === 'string' && error.message.trim()) {
+    return error.message.trim().slice(0, 500);
+  }
+  if (error && error.code !== undefined && error.code !== null) {
+    return `TorobPay error ${String(error.code).slice(0, 40)}`;
+  }
+  return fallback;
+}
+
+function torobPayCheckoutRedirect(res, payment, order) {
+  const params = new URLSearchParams();
+  params.set('payment', payment);
+  if (order && order.tracking_code) {
+    params.set('code', String(order.tracking_code));
+  }
+  if (payment === 'success' && order && order.ref_id) {
+    params.set('ref', String(order.ref_id));
+  }
+  return res.redirect(302, `${frontendBase()}/checkout/?${params.toString()}`);
+}
+
+async function markTorobPayOrderPaid(orderId, { refId, verifyCode } = {}) {
+  const result = await updateOrders((orders) => {
+    const order = orders.find(
+      (o) => o.id === orderId && o.payment_gateway === 'torobpay',
+    );
+    if (!order) return null;
+    if (order.status === 'paid') {
+      return { order: { ...order }, transitioned: false };
+    }
+    const now = new Date().toISOString();
+    order.status = 'paid';
+    order.paid_at = order.paid_at || now;
+    order.updated_at = now;
+    const cleanRef =
+      refId !== undefined && refId !== null ? String(refId).trim() : '';
+    if (cleanRef) {
+      order.ref_id = cleanRef.slice(0, 120);
+    } else if (!order.ref_id) {
+      order.ref_id = order.gateway_transaction_id || null;
+    }
+    if (verifyCode !== undefined && verifyCode !== null) {
+      order.verify_code = verifyCode;
+    }
+    order.fail_message = null;
+    order.verify_error = null;
+    order.verify_started_at = null;
+    return { order: { ...order }, transitioned: true };
+  });
+  if (!result || !result.order) return null;
+  if (result.transitioned) {
+    notifyPaidOrder(result.order).catch((e) =>
+      console.log('اطلاع‌رسانی سفارش ناموفق: ' + ((e && e.message) || '')),
+    );
+  }
+  return result;
+}
+
+async function markTorobPayOrderFailed(
+  orderId,
+  { message, verifyCode, verifyError } = {},
+) {
+  return updateOrders((orders) => {
+    const order = orders.find(
+      (o) => o.id === orderId && o.payment_gateway === 'torobpay',
+    );
+    if (!order) return null;
+    if (order.status === 'paid') return { ...order };
+    const now = new Date().toISOString();
+    order.status = 'failed';
+    order.updated_at = now;
+    const text =
+      message !== undefined && message !== null ? String(message).trim() : '';
+    if (text) {
+      order.fail_message = text.slice(0, 500);
+    } else if (!order.fail_message) {
+      order.fail_message = 'پرداخت ناموفق بود';
+    }
+    if (verifyCode !== undefined && verifyCode !== null) {
+      order.verify_code = verifyCode;
+    }
+    const errorText =
+      verifyError !== undefined && verifyError !== null
+        ? String(verifyError).trim()
+        : text;
+    if (errorText) order.verify_error = errorText.slice(0, 500);
+    order.verify_started_at = null;
+    return { ...order };
+  });
+}
+
+async function markTorobPayOrderSettled(orderId) {
+  await updateOrders((orders) => {
+    const order = orders.find(
+      (o) => o.id === orderId && o.payment_gateway === 'torobpay',
+    );
+    if (!order || order.status !== 'paid') return;
+    if (order.settlement_status === 'settled') return;
+    const now = new Date().toISOString();
+    order.settlement_status = 'settled';
+    order.settled_at = order.settled_at || now;
+    order.settle_error = null;
+    order.updated_at = now;
+  });
+}
+
+async function settleTorobPayOrder(orderId) {
+  const latestOrder = () =>
+    readJsonOrders().find(
+      (o) => o.id === orderId && o.payment_gateway === 'torobpay',
+    ) || null;
+  const client = getTorobPayClient();
+  const order = latestOrder();
+  if (!client || !order) return order;
+  if (
+    order.status !== 'paid' ||
+    order.settlement_status === 'settled' ||
+    !order.authority
+  ) {
+    return order;
+  }
+
+  const token = order.authority;
+  const callSettle = async () => {
+    try {
+      const result = await client.settle(token);
+      if (result && typeof result === 'object') return result;
+      return {
+        ok: false,
+        error: {
+          code: 'INVALID_RESPONSE',
+          message: 'پاسخ نامعتبر از درگاه پرداخت',
+          transient: false,
+        },
+      };
+    } catch (e) {
+      return {
+        ok: false,
+        error: {
+          code: (e && e.code) || 'UNEXPECTED',
+          message: 'اتصال به درگاه پرداخت برقرار نشد',
+          transient: true,
+        },
+      };
+    }
+  };
+
+  let result = await callSettle();
+  if (!result.ok && result.error && result.error.transient) {
+    result = await callSettle();
+  }
+
+  let settled = Boolean(result.ok);
+  let settleError = null;
+  if (!settled) {
+    const error = result.error || {};
+    settleError = torobPayErrorText(error, 'تسویه پرداخت ناموفق بود');
+    if (String(error.code) === '1053') {
+      let check = null;
+      try {
+        check = await client.status(token, {
+          timeoutMs: TOROBPAY_RECONCILE_STATUS_TIMEOUT_MS,
+        });
+      } catch (e) {
+        check = null;
+      }
+      if (
+        check &&
+        check.ok &&
+        String(check.status || '').toUpperCase() === 'SETTLE'
+      ) {
+        settled = true;
+        settleError = null;
+      }
+    }
+  }
+
+  await updateOrders((orders) => {
+    const target = orders.find(
+      (o) => o.id === orderId && o.payment_gateway === 'torobpay',
+    );
+    if (!target) return;
+    // وضعیت پرداخت را هرگز به عقب برنمی‌گردانیم؛ فقط نتیجهٔ تسویه ثبت می‌شود.
+    if (target.settlement_status === 'settled') return;
+    if (target.status !== 'paid') return;
+    const now = new Date().toISOString();
+    if (settled) {
+      target.settlement_status = 'settled';
+      target.settled_at = now;
+      target.settle_error = null;
+    } else {
+      target.settlement_status = 'failed';
+      target.settle_error = settleError || 'تسویه پرداخت ناموفق بود';
+    }
+    target.updated_at = now;
+  });
+  return latestOrder();
+}
+
+async function reconcileTorobPayOrder(orderId, { force = false } = {}) {
+  const latestOrder = () =>
+    readJsonOrders().find(
+      (o) => o.id === orderId && o.payment_gateway === 'torobpay',
+    ) || null;
+  const client = getTorobPayClient();
+  if (!client) return latestOrder();
+
+  const claim = await updateOrders((orders) => {
+    const order = orders.find(
+      (o) => o.id === orderId && o.payment_gateway === 'torobpay',
+    );
+    if (!order) return { missing: true };
+    if (order.status === 'paid' || !order.authority) {
+      return { skip: true };
+    }
+    const now = Date.now();
+    if (!force && order.last_reconciled_at) {
+      const last = Date.parse(order.last_reconciled_at);
+      if (Number.isFinite(last) && now - last < TOROBPAY_RECONCILE_THROTTLE_MS) {
+        return { skip: true };
+      }
+    }
+    order.last_reconciled_at = new Date(now).toISOString();
+    return { skip: false, order: { ...order } };
+  });
+  if (!claim || claim.skip || claim.missing) return latestOrder();
+
+  let statusResult = null;
   try {
+    statusResult = await client.status(claim.order.authority, {
+      timeoutMs: TOROBPAY_RECONCILE_STATUS_TIMEOUT_MS,
+    });
+  } catch (e) {
+    statusResult = null;
+  }
+  if (statusResult && statusResult.ok) {
+    const status = String(statusResult.status || '').toUpperCase();
+    const refId =
+      statusResult.transactionId || claim.order.gateway_transaction_id || null;
+    if (status === 'SETTLE') {
+      const paid = await markTorobPayOrderPaid(orderId, { refId });
+      if (paid) await markTorobPayOrderSettled(orderId);
+    } else if (status === 'VERIFY') {
+      const paid = await markTorobPayOrderPaid(orderId, { refId });
+      if (paid) {
+        try {
+          await settleTorobPayOrder(orderId);
+        } catch (e) {
+          // وضعیت paid حفظ می‌شود؛ خطای تسویه در settleTorobPayOrder ثبت می‌شود.
+        }
+      }
+    } else if (status === 'REVERT') {
+      await markTorobPayOrderFailed(orderId, {
+        message: 'پرداخت توسط درگاه لغو شد',
+        verifyError: 'پرداخت توسط درگاه لغو شد',
+      });
+    }
+  }
+  return latestOrder();
+}
+
+// ---- callback ترب‌پی: همیشه 302 به صفحهٔ پرداخت فروشگاه ----
+app.post(
+  '/api/payment/torobpay/callback',
+  express.urlencoded({ extended: false }),
+  async (req, res) => {
+    let claimedOrderId = null;
+    const clearClaim = async () => {
+      await updateOrders((orders) => {
+        const target = orders.find(
+          (o) =>
+            o.id === claimedOrderId && o.payment_gateway === 'torobpay',
+        );
+        if (target && target.verify_started_at) {
+          target.verify_started_at = null;
+          return;
+        }
+        return { error: 'noop' };
+      });
+    };
+    try {
+      if (!req.is('application/x-www-form-urlencoded')) {
+        return torobPayCheckoutRedirect(res, 'fail');
+      }
+      const body =
+        req.body && typeof req.body === 'object' && !Array.isArray(req.body)
+          ? req.body
+          : {};
+      const transactionId =
+        typeof body.transactionId === 'string' ? body.transactionId.trim() : '';
+      const state = typeof body.state === 'string' ? body.state.trim() : '';
+      const amount = typeof body.amount === 'string' ? body.amount.trim() : '';
+
+      if (!transactionId || !state) {
+        return torobPayCheckoutRedirect(res, 'fail');
+      }
+
+      const order = readJsonOrders().find(
+        (o) =>
+          o.payment_gateway === 'torobpay' &&
+          String(o.gateway_transaction_id || '') === transactionId,
+      );
+      if (!order) return torobPayCheckoutRedirect(res, 'fail');
+
+      const expectedRial = Number(order.amount || 0) * 10;
+      if (amount !== '' && Number(amount) !== expectedRial) {
+        console.warn(
+          `TorobPay callback amount mismatch: order=${order.id} callback=${amount.slice(
+            0,
+            40,
+          )} expected=${expectedRial}`,
+        );
+      }
+
+      if (state !== 'OK') {
+        if (order.status === 'pending') {
+          await markTorobPayOrderFailed(order.id, {
+            message: 'پرداخت ناموفق بود',
+          });
+        }
+        const latest =
+          readJsonOrders().find((o) => o.id === order.id) || order;
+        return torobPayCheckoutRedirect(res, 'fail', latest);
+      }
+
+      const client = getTorobPayClient();
+      if (!client) return torobPayCheckoutRedirect(res, 'fail', order);
+
+      const claim = await updateOrders((orders) => {
+        const current = orders.find(
+          (o) =>
+            o.id === order.id &&
+            o.payment_gateway === 'torobpay' &&
+            String(o.gateway_transaction_id || '') === transactionId,
+        );
+        if (!current) return { missing: true };
+        if (current.status === 'paid') {
+          return { alreadyPaid: true, order: { ...current } };
+        }
+        const now = Date.now();
+        const startedAt = current.verify_started_at
+          ? Date.parse(current.verify_started_at)
+          : 0;
+        if (
+          Number.isFinite(startedAt) &&
+          startedAt > 0 &&
+          now - startedAt < TOROBPAY_VERIFY_CLAIM_TTL_MS
+        ) {
+          return { busy: true, order: { ...current } };
+        }
+        current.verify_started_at = new Date(now).toISOString();
+        return { claimed: true, order: { ...current } };
+      });
+
+      if (!claim || claim.missing) {
+        return torobPayCheckoutRedirect(res, 'fail');
+      }
+
+      if (claim.alreadyPaid) {
+        if (claim.order.settlement_status !== 'settled') {
+          try {
+            await settleTorobPayOrder(order.id);
+          } catch (e) {
+            // تلاش مجدد تسویه در callback تکراری best-effort است.
+          }
+        }
+        const latest =
+          readJsonOrders().find((o) => o.id === order.id) || claim.order;
+        return torobPayCheckoutRedirect(res, 'success', latest);
+      }
+
+      if (claim.busy) {
+        const deadline = Date.now() + 25000;
+        let current = claim.order;
+        while (Date.now() < deadline) {
+          await new Promise((resolve) => setTimeout(resolve, 250));
+          const latest = readJsonOrders().find((o) => o.id === order.id);
+          if (!latest) return torobPayCheckoutRedirect(res, 'fail');
+          current = latest;
+          if (current.status === 'paid') {
+            return torobPayCheckoutRedirect(res, 'success', current);
+          }
+          if (current.status === 'failed') {
+            return torobPayCheckoutRedirect(res, 'fail', current);
+          }
+          if (!current.verify_started_at) {
+            return torobPayCheckoutRedirect(res, 'pending', current);
+          }
+        }
+        const latest =
+          readJsonOrders().find((o) => o.id === order.id) || current;
+        if (latest.status === 'paid') {
+          return torobPayCheckoutRedirect(res, 'success', latest);
+        }
+        if (latest.status === 'failed') {
+          return torobPayCheckoutRedirect(res, 'fail', latest);
+        }
+        return torobPayCheckoutRedirect(res, 'pending', latest);
+      }
+
+      // claim.claimed === true: فقط همین callback تایید/تسویه را انجام می‌دهد.
+      claimedOrderId = claim.order.id;
+
+      let verifyResult;
+      try {
+        verifyResult = await client.verify(claim.order.authority);
+      } catch (e) {
+        verifyResult = {
+          ok: false,
+          error: {
+            code: (e && e.code) || 'UNEXPECTED',
+            message: 'تایید پرداخت ناموفق بود',
+            transient: true,
+          },
+        };
+      }
+
+      if (verifyResult && verifyResult.ok) {
+        const refId =
+          verifyResult.transactionId ||
+          claim.order.gateway_transaction_id ||
+          null;
+        const paid = await markTorobPayOrderPaid(claim.order.id, { refId });
+        if (!paid) {
+          return torobPayCheckoutRedirect(res, 'fail');
+        }
+        try {
+          await settleTorobPayOrder(claim.order.id);
+        } catch (e) {
+          // paid باقی می‌ماند؛ خطای تسویه داخل settleTorobPayOrder ثبت می‌شود.
+        }
+        const latest =
+          readJsonOrders().find((o) => o.id === claim.order.id) || paid.order;
+        return torobPayCheckoutRedirect(res, 'success', latest);
+      }
+
+      const verifyError = (verifyResult && verifyResult.error) || {
+        code: 'UNKNOWN',
+        message: 'تایید پرداخت ناموفق بود',
+      };
+      const verifyText = torobPayErrorText(verifyError);
+
+      let statusResult = null;
+      try {
+        statusResult = await client.status(claim.order.authority, {
+          timeoutMs: TOROBPAY_RECONCILE_STATUS_TIMEOUT_MS,
+        });
+      } catch (e) {
+        statusResult = null;
+      }
+
+      if (statusResult && statusResult.ok) {
+        const status = String(statusResult.status || '').toUpperCase();
+        const refId =
+          statusResult.transactionId ||
+          claim.order.gateway_transaction_id ||
+          null;
+        if (status === 'SETTLE') {
+          const paid = await markTorobPayOrderPaid(claim.order.id, { refId });
+          if (paid) await markTorobPayOrderSettled(claim.order.id);
+        } else if (status === 'VERIFY') {
+          const paid = await markTorobPayOrderPaid(claim.order.id, { refId });
+          if (paid) {
+            try {
+              await settleTorobPayOrder(claim.order.id);
+            } catch (e) {
+              // خطای تسویه در settleTorobPayOrder ثبت می‌شود.
+            }
+          }
+        } else if (status === 'REVERT') {
+          await markTorobPayOrderFailed(claim.order.id, {
+            message: verifyText,
+            verifyCode: verifyError.code,
+            verifyError: verifyText,
+          });
+        } else {
+          await updateOrders((orders) => {
+            const target = orders.find((o) => o.id === claim.order.id);
+            if (!target || target.status === 'paid') return;
+            target.verify_code =
+              verifyError.code !== undefined ? verifyError.code : null;
+            target.verify_error = verifyText;
+            target.verify_started_at = null;
+            target.updated_at = new Date().toISOString();
+          });
+        }
+      } else if (isDefinitiveTorobPayVerifyCode(verifyError.code)) {
+        await markTorobPayOrderFailed(claim.order.id, {
+          message: verifyText,
+          verifyCode: verifyError.code,
+          verifyError: verifyText,
+        });
+      } else {
+        await updateOrders((orders) => {
+          const target = orders.find((o) => o.id === claim.order.id);
+          if (!target || target.status === 'paid') return;
+          target.verify_code =
+            verifyError.code !== undefined ? verifyError.code : null;
+          target.verify_error = verifyText;
+          target.verify_started_at = null;
+          target.updated_at = new Date().toISOString();
+        });
+      }
+
+      const latest =
+        readJsonOrders().find((o) => o.id === claim.order.id) || claim.order;
+      if (latest.status === 'paid') {
+        return torobPayCheckoutRedirect(res, 'success', latest);
+      }
+      if (latest.status === 'failed') {
+        return torobPayCheckoutRedirect(res, 'fail', latest);
+      }
+      return torobPayCheckoutRedirect(res, 'pending', latest);
+    } catch (e) {
+      console.error(
+        'TorobPay callback error:',
+        (e && (e.code || e.name)) || 'unexpected',
+      );
+      if (!res.headersSent) return torobPayCheckoutRedirect(res, 'fail');
+      return undefined;
+    } finally {
+      if (claimedOrderId) {
+        try {
+          await clearClaim();
+        } catch (e) {
+          console.error(
+            'TorobPay callback claim cleanup error:',
+            (e && (e.code || e.name)) || 'unexpected',
+          );
+        }
+      }
+    }
+  },
+);
+
+// خطاهای بدنه (مثل JSON نامعتبر که پیش از route پارس می‌شود) هم باید 302 شوند.
+app.use((err, req, res, next) => {
+  if (req.path !== '/api/payment/torobpay/callback') return next(err);
+  if (res.headersSent) return next(err);
+  console.error(
+    'TorobPay callback request error:',
+    (err && (err.type || err.code || err.name)) || 'unexpected',
+  );
+  return torobPayCheckoutRedirect(res, 'fail');
+});
+
+// ---- لیست سفارشات (برای مراجع admin) ----
+app.get('/api/orders', async (_req, res) => {
+  try {
+    const initial = readJsonOrders();
+    const targets = initial
+      .filter(
+        (o) =>
+          o.payment_gateway === 'torobpay' &&
+          o.status !== 'paid' &&
+          o.authority,
+      )
+      .slice(0, 10);
+    for (const order of targets) {
+      try {
+        await reconcileTorobPayOrder(order.id);
+      } catch (e) {
+        console.error(
+          'TorobPay order reconcile failed:',
+          (e && (e.code || e.name)) || 'unexpected',
+        );
+      }
+    }
     const orders = readJsonOrders();
     res.json({ ok: true, orders });
   } catch (e) {
@@ -2645,7 +3220,7 @@ app.get('/api/orders', (_req, res) => {
 
 // ---- پیگیری عمومی سفارش (بدون رمز پنل) ----
 // با «کد پیگیری ۸ رقمی + موبایل» یا با authority بلافاصله بعد از پرداخت.
-app.get('/api/orders/track', trackRateLimit, (req, res) => {
+app.get('/api/orders/track', trackRateLimit, async (req, res) => {
   try {
     const authority = String(req.query.authority || '').trim();
     const code = String(req.query.code || '').trim();
@@ -2659,7 +3234,7 @@ app.get('/api/orders/track', trackRateLimit, (req, res) => {
     }
 
     const orders = readJsonOrders();
-    const order = authority
+    let order = authority
       ? orders.find((o) => String(o.authority || '') === authority)
       : orders.find(
           (o) =>
@@ -2673,6 +3248,27 @@ app.get('/api/orders/track', trackRateLimit, (req, res) => {
         error: 'سفارشی با این مشخصات پیدا نشد. کد پیگیری و شماره موبایل را بررسی کنید.',
       });
     }
+
+    if (
+      order.payment_gateway === 'torobpay' &&
+      order.status !== 'paid' &&
+      order.authority
+    ) {
+      try {
+        const reconciled = await reconcileTorobPayOrder(order.id);
+        if (reconciled) {
+          order = reconciled;
+        } else {
+          order = readJsonOrders().find((o) => o.id === order.id) || order;
+        }
+      } catch (e) {
+        console.error(
+          'TorobPay track reconcile failed:',
+          (e && (e.code || e.name)) || 'unexpected',
+        );
+      }
+    }
+
     return res.json({ ok: true, order: publicOrderView(order) });
   } catch (e) {
     return res.status(500).json({ ok: false, error: 'خطا در خواندن سفارش' });
