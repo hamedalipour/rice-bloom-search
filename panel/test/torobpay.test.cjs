@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
 const { createTorobPayClient } = require('../torobpay.cjs');
+const { startServer } = require('./helpers.cjs');
 
 const CREDS = {
   clientId: 'cid',
@@ -439,4 +440,171 @@ test('normalizes transient and definitive failures', async (t) => {
       );
     }
   }
+});
+
+// ---- Server integration: /api/payment/torobpay/eligible ----
+
+const TOROBPAY_ENV = {
+  TOROBPAY_CLIENT_ID: 'cid',
+  TOROBPAY_CLIENT_SECRET: 'csecret',
+  TOROBPAY_USERNAME: 'tuser',
+  TOROBPAY_PASSWORD: 'tpass',
+  API_PUBLIC_URL: 'https://api.example.test',
+  FRONTEND_BASE_URL: 'https://shop.example.test',
+};
+
+function setupConfiguredMock(mock, overrides = {}) {
+  const token = jwtWithExp(3600);
+  mock.setHandler((req) => {
+    if (req.path === '/api/online/v1/oauth/token') {
+      return { body: { access_token: token } };
+    }
+    if (req.path === '/api/online/offer/v1/eligible') {
+      if (overrides.onEligible) return overrides.onEligible(req);
+      return {
+        body: {
+          successful: true,
+          response: {
+            eligible: true,
+            title_message: 'خرید قسطی با ترب‌پی',
+            description: 'در ۴ قسط',
+          },
+        },
+      };
+    }
+    return { status: 404, body: {} };
+  });
+  return token;
+}
+
+test('eligible converts Toman to Rial and returns display copy', async (t) => {
+  const mock = await startMock();
+  t.after(() => mock.close());
+  const token = setupConfiguredMock(mock);
+  const srv = await startServer({
+    port: 3931,
+    env: { ...TOROBPAY_ENV, TOROBPAY_BASE_URL: mock.baseUrl },
+  });
+  t.after(() => srv.stop());
+
+  const res = await fetch(`${srv.base}/api/payment/torobpay/eligible?amount=120000`);
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.deepEqual(body, {
+    ok: true,
+    eligible: true,
+    title: 'خرید قسطی با ترب‌پی',
+    description: 'در ۴ قسط',
+  });
+
+  const calls = mock.calls('/api/online/offer/v1/eligible');
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].method, 'GET');
+  assert.equal(calls[0].query.amount, '1200000');
+  assert.equal(calls[0].headers.authorization, `Bearer ${token}`);
+});
+
+test('eligible fails closed for bad/out-of-range amounts and upstream errors', async (t) => {
+  const mock = await startMock();
+  t.after(() => mock.close());
+  const token = setupConfiguredMock(mock);
+  const srv = await startServer({
+    port: 3932,
+    env: { ...TOROBPAY_ENV, TOROBPAY_BASE_URL: mock.baseUrl },
+  });
+  t.after(() => srv.stop());
+
+  const eligibleUrl = (qs) =>
+    `${srv.base}/api/payment/torobpay/eligible${qs === undefined ? '' : `?amount=${encodeURIComponent(qs)}`}`;
+
+  const invalidUrls = [
+    eligibleUrl('10000'),
+    eligibleUrl('100000001'),
+    eligibleUrl('abc'),
+    eligibleUrl(undefined),
+    eligibleUrl(''),
+    eligibleUrl('0'),
+    eligibleUrl('-5'),
+  ];
+  for (const url of invalidUrls) {
+    const before = mock.requests.length;
+    const res = await fetch(url);
+    assert.equal(res.status, 200, url);
+    assert.deepEqual(await res.json(), { ok: true, eligible: false }, url);
+    assert.equal(mock.requests.length, before, `${url} must not call upstream`);
+  }
+
+  // Upstream reports not eligible.
+  setupConfiguredMock(mock, {
+    onEligible: () => ({
+      body: {
+        successful: true,
+        response: {
+          eligible: false,
+          title_message: 't',
+          description: 'd',
+        },
+      },
+    }),
+  });
+  {
+    const res = await fetch(eligibleUrl('120000'));
+    assert.equal(res.status, 200);
+    assert.deepEqual(await res.json(), { ok: true, eligible: false });
+    assert.equal(mock.count('/api/online/offer/v1/eligible'), 1);
+    assert.equal(
+      mock.calls('/api/online/offer/v1/eligible')[0].headers.authorization,
+      `Bearer ${token}`,
+    );
+  }
+
+  // Upstream HTTP 500.
+  setupConfiguredMock(mock, {
+    onEligible: () => ({
+      status: 500,
+      body: {
+        successful: false,
+        error: { code: 500, message: 'upstream failure' },
+      },
+    }),
+  });
+  {
+    const res = await fetch(eligibleUrl('120000'));
+    assert.equal(res.status, 200);
+    assert.deepEqual(await res.json(), { ok: true, eligible: false });
+    assert.equal(mock.count('/api/online/offer/v1/eligible'), 2);
+  }
+
+  // No credentials or access tokens in server logs.
+  const logs = srv.logs();
+  assert.ok(!logs.includes(token), 'access token must not be logged');
+  for (const secret of ['cid', 'csecret', 'tuser', 'tpass']) {
+    // 'cid' can appear in ordinary words, so check only actual credential values
+    // that are unlikely substrings; secrets are distinct enough here.
+    if (secret === 'cid') continue;
+    assert.ok(!logs.includes(secret), `credential ${secret} must not be logged`);
+  }
+});
+
+test('unconfigured server reports not eligible without calling upstream', async (t) => {
+  const mock = await startMock();
+  t.after(() => mock.close());
+  setupConfiguredMock(mock);
+  const srv = await startServer({
+    port: 3933,
+    env: {
+      ...TOROBPAY_ENV,
+      TOROBPAY_CLIENT_ID: '',
+      TOROBPAY_CLIENT_SECRET: '',
+      TOROBPAY_USERNAME: '',
+      TOROBPAY_PASSWORD: '',
+      TOROBPAY_BASE_URL: mock.baseUrl,
+    },
+  });
+  t.after(() => srv.stop());
+
+  const res = await fetch(`${srv.base}/api/payment/torobpay/eligible?amount=120000`);
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), { ok: true, eligible: false });
+  assert.equal(mock.requests.length, 0);
 });

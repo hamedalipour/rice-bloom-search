@@ -22,6 +22,7 @@ const crypto = require('crypto');
 const net = require('net');
 const tls = require('tls');
 const { execFile } = require('child_process');
+const { createTorobPayClient } = require('./torobpay.cjs');
 
 const ROOT = path.join(__dirname, '..');
 const PUBLIC_DIR = path.join(ROOT, 'public');
@@ -89,6 +90,46 @@ if ((IS_MANAGED || IS_PRODUCTION) && !ADMIN_PASS) {
 
 const ZARINPAL_MERCHANT_ID = process.env.ZARINPAL_MERCHANT_ID || '';
 const ZARINPAL_SANDBOX = process.env.ZARINPAL_SANDBOX !== 'false';
+
+const TOROBPAY_CLIENT_ID = process.env.TOROBPAY_CLIENT_ID || '';
+const TOROBPAY_CLIENT_SECRET = process.env.TOROBPAY_CLIENT_SECRET || '';
+const TOROBPAY_USERNAME = process.env.TOROBPAY_USERNAME || '';
+const TOROBPAY_PASSWORD = process.env.TOROBPAY_PASSWORD || '';
+const TOROBPAY_ENABLED = process.env.TOROBPAY_ENABLED !== 'false';
+const TOROBPAY_BASE_URL = (
+  process.env.TOROBPAY_BASE_URL || 'https://cpg.torobpay.com'
+).replace(/\/+$/, '');
+
+function isTorobPayConfigured() {
+  return (
+    TOROBPAY_ENABLED &&
+    typeof TOROBPAY_CLIENT_ID === 'string' &&
+    TOROBPAY_CLIENT_ID.length > 0 &&
+    typeof TOROBPAY_CLIENT_SECRET === 'string' &&
+    TOROBPAY_CLIENT_SECRET.length > 0 &&
+    typeof TOROBPAY_USERNAME === 'string' &&
+    TOROBPAY_USERNAME.length > 0 &&
+    typeof TOROBPAY_PASSWORD === 'string' &&
+    TOROBPAY_PASSWORD.length > 0
+  );
+}
+
+let torobPayClient = null;
+function getTorobPayClient() {
+  if (!isTorobPayConfigured()) return null;
+  if (!torobPayClient) {
+    torobPayClient = createTorobPayClient({
+      baseUrl: TOROBPAY_BASE_URL,
+      credentials: {
+        clientId: TOROBPAY_CLIENT_ID,
+        clientSecret: TOROBPAY_CLIENT_SECRET,
+        username: TOROBPAY_USERNAME,
+        password: TOROBPAY_PASSWORD,
+      },
+    });
+  }
+  return torobPayClient;
+}
 
 const ALLOWED_ORIGINS = (
   process.env.CORS_ORIGINS ||
@@ -438,6 +479,12 @@ const paymentRateLimit = rateLimit({
   name: 'payment',
   windowMs: 10 * 60 * 1000,
   max: 30,
+});
+
+const torobpayEligibleRateLimit = rateLimit({
+  name: 'torobpay-eligible',
+  windowMs: 60 * 1000,
+  max: 60,
 });
 
 // جستجوی سفارش با کد پیگیری + موبایل؛ سقف بالاتر چون کاربر ممکن است
@@ -1983,6 +2030,51 @@ function shippingInfo(method, items, location) {
     grams,
   };
 }
+
+// ---- بررسی امکان پرداخت قسطی ترب‌پی (ورودی به تومان) ----
+app.get(
+  '/api/payment/torobpay/eligible',
+  torobpayEligibleRateLimit,
+  async (req, res) => {
+    try {
+      const amount = Number(req.query.amount);
+      if (!Number.isFinite(amount) || amount <= 0) {
+        return res.status(200).json({ ok: true, eligible: false });
+      }
+      const rial = Math.round(amount) * 10;
+      if (!Number.isInteger(rial) || rial < 200000 || rial > 1000000000) {
+        return res.status(200).json({ ok: true, eligible: false });
+      }
+      const client = getTorobPayClient();
+      if (!client) {
+        return res.status(200).json({ ok: true, eligible: false });
+      }
+      const result = await client.eligible(rial);
+      if (result && result.ok && result.eligible === true) {
+        return res.status(200).json({
+          ok: true,
+          eligible: true,
+          title: result.title,
+          description: result.description,
+        });
+      }
+      if (result && result.error) {
+        console.error(
+          'TorobPay eligible check failed:',
+          result.error.code,
+          result.error.message,
+        );
+      }
+      return res.status(200).json({ ok: true, eligible: false });
+    } catch (e) {
+      console.error(
+        'TorobPay eligible endpoint error:',
+        (e && (e.code || e.message)) || 'unexpected',
+      );
+      return res.status(200).json({ ok: true, eligible: false });
+    }
+  },
+);
 
 // ---- درخواست پرداخت (ساخت سفارش + دریافت Authority از درگاه) ----
 app.post('/api/payment/request', paymentRateLimit, async (req, res) => {
