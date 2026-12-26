@@ -2948,13 +2948,19 @@ app.post(
       if (!order) return torobPayCheckoutRedirect(res, 'fail');
 
       const expectedRial = Number(order.amount || 0) * 10;
-      if (amount !== '' && Number(amount) !== expectedRial) {
+      const parsedAmount = /^\d+$/.test(amount) ? Number(amount) : NaN;
+      if (
+        !amount ||
+        !Number.isSafeInteger(parsedAmount) ||
+        !Number.isFinite(expectedRial) ||
+        parsedAmount !== expectedRial
+      ) {
         console.warn(
-          `TorobPay callback amount mismatch: order=${order.id} callback=${amount.slice(
-            0,
-            40,
-          )} expected=${expectedRial}`,
+          `TorobPay callback amount rejected: order=${order.id} callback=${
+            amount ? amount.slice(0, 40) : 'missing'
+          } expected=${expectedRial}`,
         );
+        return torobPayCheckoutRedirect(res, 'fail', order);
       }
 
       if (state !== 'OK') {

@@ -1247,6 +1247,93 @@ test('malformed callbacks redirect fail without upstream calls', async (t) => {
   assert.deepEqual(readOrders(srv), before);
 });
 
+test('mismatched or missing callback amount redirects fail without side effects', async (t) => {
+  const mock = await startMock();
+  t.after(() => mock.close());
+  const webhook = await startWebhookMock();
+  t.after(() => webhook.close());
+  setupTask4Mock(mock);
+  const srv = await startTask4Server(t, 3951, mock, webhook);
+
+  const created = await createTorobPayOrder(srv.base);
+  const before = readOrders(srv);
+  const orderBefore = before.find((o) => o.id === created.orderId);
+  const rial = orderBefore.amount * 10;
+
+  const cases = [
+    {
+      name: 'mismatched amount',
+      fields: {
+        transactionId: created.trackingCode,
+        state: 'OK',
+        amount: String(rial + 1),
+      },
+    },
+    {
+      name: 'missing amount',
+      fields: { transactionId: created.trackingCode, state: 'OK' },
+    },
+    {
+      name: 'empty amount',
+      fields: {
+        transactionId: created.trackingCode,
+        state: 'OK',
+        amount: '',
+      },
+    },
+    {
+      name: 'whitespace amount',
+      fields: {
+        transactionId: created.trackingCode,
+        state: 'OK',
+        amount: '   ',
+      },
+    },
+    {
+      name: 'non-numeric amount',
+      fields: {
+        transactionId: created.trackingCode,
+        state: 'OK',
+        amount: 'abc',
+      },
+    },
+    {
+      name: 'mismatched amount on failed state',
+      fields: {
+        transactionId: created.trackingCode,
+        state: 'FAILED',
+        amount: String(rial + 100),
+      },
+    },
+  ];
+
+  for (const c of cases) {
+    const res = await postTorobPayCallback(srv.base, c.fields);
+    assert.equal(res.status, 302, c.name);
+    const url = new URL(res.location);
+    assert.equal(
+      url.origin + url.pathname,
+      'https://shop.example.test/checkout/',
+      c.name,
+    );
+    assert.equal(url.searchParams.get('payment'), 'fail', c.name);
+    assert.equal(url.searchParams.get('code'), created.trackingCode, c.name);
+    assert.equal(url.searchParams.get('ref'), null, c.name);
+    assert.ok(!res.location.includes('pay-tok-'), c.name);
+    assert.ok(!res.location.includes(orderBefore.authority), c.name);
+    assert.deepEqual(readOrders(srv), before, c.name);
+  }
+
+  assert.equal(mock.count('/api/online/payment/v1/verify'), 0);
+  assert.equal(mock.count('/api/online/payment/v1/settle'), 0);
+  assert.equal(mock.count('/api/online/payment/v1/status'), 0);
+  await sleep(100);
+  assert.equal(webhook.count(), 0);
+  const logs = srv.logs();
+  assert.ok(!logs.includes(orderBefore.authority), 'authority must not be logged');
+  assert.ok(!logs.includes('pay-tok-'), 'token must not be logged');
+});
+
 test('definitive verify rejection marks failed', async (t) => {
   const mock = await startMock();
   t.after(() => mock.close());
