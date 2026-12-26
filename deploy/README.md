@@ -248,25 +248,29 @@ curl -i https://api.atre-shalizar.ir/api/data     # 401 (نیاز به رمز)
 
 ### ۲.۵) قواعد امنیتی `.htaccess` (اجباری)
 
-بدون این بلوک، فایل `server.cjs` و `data/orders.json` (شامل آدرس و تلفن مشتری‌ها)
-به‌صورت مستقیم قابل دانلود می‌شوند. cPanel هنگام ساخت اپ یک `.htaccess` می‌سازد؛
-این بخش را به انتهای آن اضافه کنید (نمونهٔ کامل: `panel/.htaccess.example`):
+بدون این بلوک، فایل‌های `server.cjs` و `torobpay.cjs` و `data/orders.json`
+(شامل آدرس و تلفن مشتری‌ها) به‌صورت مستقیم قابل دانلود می‌شوند. cPanel هنگام ساخت
+اپ یک `.htaccess` می‌سازد؛ این بخش را به انتهای آن اضافه کنید (نمونهٔ کامل:
+`panel/.htaccess.example`):
 
 ```apache
 <IfModule mod_rewrite.c>
   RewriteEngine On
-  RewriteRule (^|/)(server\.cjs|package\.json|package-lock\.json|stderr\.log)$ - [F,L]
+  RewriteRule (^|/)(server\.cjs|torobpay\.cjs|package\.json|package-lock\.json|stderr\.log)$ - [F,L]
   RewriteRule (^|/)\.env - [F,L]
   RewriteRule ^(data|node_modules|tmp|public)(/|$) - [F,L]
 </IfModule>
 ```
+
+> فایل `.htaccess` روی سرور زنده توسط cPanel مدیریت می‌شود و workflow گیت‌هاب آن را
+> بازنویسی نمی‌کند؛ پس این قاعده را باید دستی در `.htaccess` سرور هم به‌روزرسانی کنید.
 
 نکات مهم این استک (LiteSpeed + Passenger):
 
 - `<FilesMatch>…Require all denied</FilesMatch>` **نادیده گرفته می‌شود**؛ فقط
   `mod_rewrite` با پرچم `[F,L]` واقعاً فایل را می‌بندد.
 - هرگز `[R=404,L]` ننویسید؛ Passenger را از کار می‌اندازد و همهٔ `/api/*` ها ۴۰۳ می‌شوند.
-- بررسی از بیرون: `/server.cjs` باید ۴۰۳ بدهد و `/api/health` باید ۲۰۰ بماند.
+- بررسی از بیرون: `/server.cjs` و `/torobpay.cjs` باید ۴۰۳ بدهند و `/api/health` باید ۲۰۰ بماند.
 - اگر اپ را Destroy/Create کردید، این بلوک را دوباره اضافه کنید.
 
 ### ۲.۶) گیرهای شناخته‌شدهٔ این هاست
@@ -429,7 +433,7 @@ cd /home/USER/apps/atre-api && \
 - [x] ساخت زیردامنهٔ `api.atre-shalizar.ir` با docroot در `apps/atre-api/panel`
 - [x] اپ Node 22 روی Passenger ساخته شد و `https://…/api/health` بیرونی ۲۰۰ می‌دهد
 - [x] `.env` روی سرور تنظیم شد (`ZARINPAL_SANDBOX=true`، بدون merchant ID)
-- [x] قواعد امنیتی `.htaccess` اعمال شد؛ `/server.cjs` و `/data/orders.json` → ۴۰۳
+- [x] قواعد امنیتی `.htaccess` اعمال شد؛ `/server.cjs`، `/torobpay.cjs` و `/data/orders.json` → ۴۰۳
 - [x] Secrets/Variables گیت‌هاب تنظیم و استاتیک با FTP روی `public_html` منتشر شد
       (`index.php`, `css/`, `images/`, `js/`, `php.ini` پاک شدند؛ `cgi-bin/` حفظ شد)
 - [x] سایت روی IP سرور با SNI دامنه تست شد: HTML درست، canonical و متا درست

@@ -28,7 +28,7 @@ PassengerStartupFile server.cjs
 # ------------------------------------------------------------------
 <IfModule mod_rewrite.c>
   RewriteEngine On
-  RewriteRule (^|/)(server\.cjs|package\.json|package-lock\.json|stderr\.log)$ - [F,L]
+  RewriteRule (^|/)(server\.cjs|torobpay\.cjs|package\.json|package-lock\.json|stderr\.log)$ - [F,L]
   RewriteRule (^|/)\.env - [F,L]
   RewriteRule ^(data|node_modules|tmp|public)(/|$) - [F,L]
 </IfModule>
