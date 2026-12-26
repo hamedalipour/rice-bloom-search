@@ -2076,77 +2076,77 @@ app.get(
   },
 );
 
-// ---- درخواست پرداخت (ساخت سفارش + دریافت Authority از درگاه) ----
-app.post('/api/payment/request', paymentRateLimit, async (req, res) => {
-  try {
-    if (!ZARINPAL_MERCHANT_ID) {
-      return res.status(500).json({
-        ok: false,
-        error: 'درگاه پرداخت پیکربندی نشده است (ZARINPAL_MERCHANT_ID)',
-      });
-    }
+// ---- ساخت مشترک سفارش پرداخت (اعتبارسنجی، قیمت‌گذاری، ارسال و درج سفارش) ----
+// validation/shipping errors as {ok:false,status,body}; pricing errors still throw.
+async function buildCheckoutOrder(req, { gateway, callbackUrl }) {
+  const {
+    amount,
+    items,
+    description,
+    customer_name,
+    customer_email,
+    customer_mobile,
+    customer_address,
+    customer_province,
+    customer_city,
+    customer_postal_code,
+    customer_notes,
+    shipping_method,
+  } = req.body || {};
 
-    const {
-      amount,
-      items,
-      description,
-      customer_name,
-      customer_email,
-      customer_mobile,
-      customer_address,
-      customer_province,
-      customer_city,
-      customer_postal_code,
-      customer_notes,
-      shipping_method,
-    } = req.body || {};
+  // ---- اعتبارسنجی اطلاعات ارسال (سمت سرور، مستقل از اعتبارسنجی مرورگر) ----
+  const name = cleanText(customer_name, 120);
+  const account = await sessionFromRequest(req).catch(() => null);
+  let email = cleanText(customer_email, 120);
+  if (account) {
+    email = account.user.email;
+  } else if (email) {
+    email = normalizeEmail(email);
+  }
+  const mobile = normalizeMobile(customer_mobile);
+  const province = cleanText(customer_province, 60);
+  const city = cleanText(customer_city, 60);
+  const address = cleanText(customer_address, 500);
+  const postalCode = normalizePostalCode(customer_postal_code);
+  const notes = cleanText(customer_notes, 500);
 
-    // ---- اعتبارسنجی اطلاعات ارسال (سمت سرور، مستقل از اعتبارسنجی مرورگر) ----
-    const name = cleanText(customer_name, 120);
-    const account = await sessionFromRequest(req).catch(() => null);
-    let email = cleanText(customer_email, 120);
-    if (account) {
-      email = account.user.email;
-    } else if (email) {
-      email = normalizeEmail(email);
-    }
-    const mobile = normalizeMobile(customer_mobile);
-    const province = cleanText(customer_province, 60);
-    const city = cleanText(customer_city, 60);
-    const address = cleanText(customer_address, 500);
-    const postalCode = normalizePostalCode(customer_postal_code);
-    const notes = cleanText(customer_notes, 500);
+  const fieldErrors = {};
+  if (name.length < 3) fieldErrors.customer_name = 'نام و نام خانوادگی را کامل وارد کنید.';
+  if (!/^09\d{9}$/.test(mobile)) fieldErrors.customer_mobile = 'شماره موبایل باید ۱۱ رقم و با ۰۹ شروع شود.';
+  if (!province) fieldErrors.customer_province = 'استان را انتخاب کنید.';
+  if (city.length < 2) fieldErrors.customer_city = 'نام شهر را وارد کنید.';
+  if (address.length < 10) fieldErrors.customer_address = 'آدرس کامل را وارد کنید.';
+  if (!/^\d{10}$/.test(postalCode)) fieldErrors.customer_postal_code = 'کد پستی باید ۱۰ رقم باشد.';
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
+    fieldErrors.customer_email = 'ایمیل معتبر نیست.';
+  }
 
-    const fieldErrors = {};
-    if (name.length < 3) fieldErrors.customer_name = 'نام و نام خانوادگی را کامل وارد کنید.';
-    if (!/^09\d{9}$/.test(mobile)) fieldErrors.customer_mobile = 'شماره موبایل باید ۱۱ رقم و با ۰۹ شروع شود.';
-    if (!province) fieldErrors.customer_province = 'استان را انتخاب کنید.';
-    if (city.length < 2) fieldErrors.customer_city = 'نام شهر را وارد کنید.';
-    if (address.length < 10) fieldErrors.customer_address = 'آدرس کامل را وارد کنید.';
-    if (!/^\d{10}$/.test(postalCode)) fieldErrors.customer_postal_code = 'کد پستی باید ۱۰ رقم باشد.';
-    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
-      fieldErrors.customer_email = 'ایمیل معتبر نیست.';
-    }
-
-    if (Object.keys(fieldErrors).length > 0) {
-      return res.status(400).json({
+  if (Object.keys(fieldErrors).length > 0) {
+    return {
+      ok: false,
+      status: 400,
+      body: {
         ok: false,
         error: 'اطلاعات ارسال کامل نیست. لطفاً فیلدهای مشخص‌شده را اصلاح کنید.',
         fields: fieldErrors,
-      });
-    }
+      },
+    };
+  }
 
-    // مبلغ نهایی را خود سرور از روی محصولات حساب می‌کند؛ amount کلاینت فقط برای مقایسه است.
-    const priced = calculateOrderTotal(items);
+  // مبلغ نهایی را خود سرور از روی محصولات حساب می‌کند؛ amount کلاینت فقط برای مقایسه است.
+  const priced = calculateOrderTotal(items);
 
-    // روش ارسال اجباری است؛ هزینهٔ پست به مبلغ اضافه می‌شود.
-    // پیک موتوری فقط برای تهران و لاهیجان مجاز است.
-    const shipping = shippingInfo(shipping_method, priced.items, { province, city });
-    if (!shipping) {
-      const knownMethod = SHIPPING_METHOD_IDS.includes(
-        String(shipping_method || '').trim(),
-      );
-      return res.status(400).json({
+  // روش ارسال اجباری است؛ هزینهٔ پست به مبلغ اضافه می‌شود.
+  // پیک موتوری فقط برای تهران و لاهیجان مجاز است.
+  const shipping = shippingInfo(shipping_method, priced.items, { province, city });
+  if (!shipping) {
+    const knownMethod = SHIPPING_METHOD_IDS.includes(
+      String(shipping_method || '').trim(),
+    );
+    return {
+      ok: false,
+      status: 400,
+      body: {
         ok: false,
         error: knownMethod
           ? 'پیک موتوری فقط برای تهران و لاهیجان فعال است.'
@@ -2156,137 +2156,310 @@ app.post('/api/payment/request', paymentRateLimit, async (req, res) => {
             ? 'پیک موتوری فقط برای تهران و لاهیجان فعال است؛ روش ارسال دیگری انتخاب کنید.'
             : 'روش ارسال را انتخاب کنید.',
         },
+      },
+    };
+  }
+
+  const payable = priced.total + shipping.cost;
+  const clientAmount = Number(amount);
+  if (
+    Number.isFinite(clientAmount) &&
+    clientAmount > 0 &&
+    Math.abs(clientAmount - payable) > 1
+  ) {
+    console.warn('Payment amount mismatch', {
+      clientAmount,
+      serverAmount: payable,
+      itemsTotal: priced.total,
+      shippingCost: shipping.cost,
+    });
+  }
+
+  const id = crypto.randomUUID();
+  const now = new Date().toISOString();
+  // آدرس بازگشت همیشه به همین سرور است؛ از کلاینت گرفته نمی‌شود.
+  const order = {
+    id,
+    created_at: now,
+    updated_at: now,
+    amount: payable,
+    currency: 'IRT',
+    status: 'pending',
+    payment_gateway: gateway,
+    items_total: priced.total,
+    shipping: {
+      method: shipping.method,
+      label: shipping.label,
+      cost: shipping.cost,
+      payer: shipping.payer,
+      weight_grams: shipping.grams,
+    },
+    items: priced.items,
+    customer: {
+      name,
+      email,
+      mobile,
+      province,
+      city,
+      address,
+      postal_code: postalCode,
+      notes,
+    },
+    callback_url: callbackUrl,
+    description: description || '',
+    authority: null,
+    ref_id: null,
+    paid_at: null,
+  };
+
+  await updateOrders((orders) => {
+    order.tracking_code = generateTrackingCode(orders);
+    if (gateway === 'torobpay') {
+      order.gateway_transaction_id = order.tracking_code;
+      order.settlement_status = null;
+      order.settled_at = null;
+      order.settle_error = null;
+      order.verify_started_at = null;
+      order.verify_error = null;
+      order.last_reconciled_at = null;
+    }
+    orders.unshift(order);
+  });
+
+  return { ok: true, order, priced, shipping, payable };
+}
+
+// ---- درخواست پرداخت (ساخت سفارش + دریافت Authority از درگاه) ----
+app.post('/api/payment/request', paymentRateLimit, async (req, res) => {
+  try {
+    const rawGateway = req.body ? req.body.gateway : undefined;
+    const gateway =
+      rawGateway === undefined || rawGateway === null || rawGateway === ''
+        ? 'zarinpal'
+        : rawGateway;
+    if (gateway !== 'zarinpal' && gateway !== 'torobpay') {
+      return res.status(400).json({
+        ok: false,
+        error: 'درگاه پرداخت نامعتبر است',
       });
     }
 
-    const payable = priced.total + shipping.cost;
-    const clientAmount = Number(amount);
-    if (
-      Number.isFinite(clientAmount) &&
-      clientAmount > 0 &&
-      Math.abs(clientAmount - payable) > 1
-    ) {
-      console.warn('Payment amount mismatch', {
-        clientAmount,
-        serverAmount: payable,
+    if (gateway === 'zarinpal' && !ZARINPAL_MERCHANT_ID) {
+      return res.status(500).json({
+        ok: false,
+        error: 'درگاه پرداخت پیکربندی نشده است (ZARINPAL_MERCHANT_ID)',
+      });
+    }
+    if (gateway === 'torobpay' && !isTorobPayConfigured()) {
+      return res.status(503).json({
+        ok: false,
+        error: 'درگاه ترب‌پی پیکربندی نشده است',
+      });
+    }
+
+    const description = (req.body && req.body.description) || '';
+
+    if (gateway === 'zarinpal') {
+      const callbackUrl = `${apiPublicBase(req)}/api/payment/verify`;
+      const built = await buildCheckoutOrder(req, { gateway, callbackUrl });
+      if (!built.ok) return res.status(built.status).json(built.body);
+      const { order, priced, shipping, payable } = built;
+      const id = order.id;
+
+      const payload = {
+        merchant_id: ZARINPAL_MERCHANT_ID,
+        currency: 'IRT',
+        amount: payable,
+        callback_url: callbackUrl,
+        description: description || `سفارش ${id}`,
+        metadata: {
+          ...(order.customer.mobile ? { mobile: order.customer.mobile } : {}),
+          ...(order.customer.email ? { email: order.customer.email } : {}),
+          order_id: id,
+        },
+      };
+
+      let authority = null;
+      let gatewayUrl = null;
+      let gatewayMessage = '';
+
+      try {
+        const rr = await fetch(`${zarinpalBase()}/request.json`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+          },
+          body: JSON.stringify(payload),
+        });
+        const data = await rr.json();
+        const code = data?.data?.code ?? data?.code;
+        authority = data?.data?.authority ?? data?.authority ?? null;
+        gatewayMessage =
+          data?.data?.message || data?.errors?.[0]?.message || '';
+
+        if (code === 100 && authority) {
+          gatewayUrl = zarinpalStartUrl(authority);
+          await updateOrders((orders) => {
+            const target = orders.find((o) => o.id === id);
+            if (target) {
+              target.authority = authority;
+              target.updated_at = new Date().toISOString();
+            }
+          });
+        } else {
+          console.error('ZarinPal request error:', data);
+          authority = null;
+        }
+      } catch (e) {
+        console.error('ZarinPal request failed:', e.message);
+        gatewayMessage = 'اتصال به درگاه پرداخت برقرار نشد';
+      }
+
+      // اگر Authority ساخته نشد، سفارش را pending رها نکن.
+      if (!authority) {
+        await updateOrders((orders) => {
+          const target = orders.find((o) => o.id === id);
+          if (target) {
+            target.status = 'failed';
+            target.updated_at = new Date().toISOString();
+            target.fail_message = gatewayMessage || 'ایجاد پرداخت ناموفق بود';
+          }
+        });
+      }
+
+      return res.json({
+        ok: Boolean(authority),
+        gateway: 'zarinpal',
+        authority,
+        url: gatewayUrl,
+        message: authority
+          ? 'درگاه پرداخت ایجاد شد'
+          : gatewayMessage || 'اتصال به درگاه پرداخت ناموفق بود',
+        orderId: id,
+        trackingCode: order.tracking_code || null,
+        amount: payable,
         itemsTotal: priced.total,
         shippingCost: shipping.cost,
       });
     }
 
-    const id = crypto.randomUUID();
-    const now = new Date().toISOString();
-    // آدرس بازگشت همیشه به همین سرور است؛ از کلاینت گرفته نمی‌شود.
-    const callbackUrl = `${apiPublicBase(req)}/api/payment/verify`;
-
-    const order = {
-      id,
-      created_at: now,
-      updated_at: now,
-      amount: payable,
-      currency: 'IRT',
-      status: 'pending',
-      items_total: priced.total,
-      shipping: {
-        method: shipping.method,
-        label: shipping.label,
-        cost: shipping.cost,
-        payer: shipping.payer,
-        weight_grams: shipping.grams,
-      },
-      items: priced.items,
-      customer: {
-        name,
-        email,
-        mobile,
-        province,
-        city,
-        address,
-        postal_code: postalCode,
-        notes,
-      },
-      callback_url: callbackUrl,
-      description: description || '',
-      authority: null,
-      ref_id: null,
-      paid_at: null,
-    };
-
-    await updateOrders((orders) => {
-      order.tracking_code = generateTrackingCode(orders);
-      orders.unshift(order);
+    // ---- ترب‌پی ----
+    const callbackUrl = `${apiPublicBase(req)}/api/payment/torobpay/callback`;
+    const built = await buildCheckoutOrder(req, {
+      gateway: 'torobpay',
+      callbackUrl,
     });
+    if (!built.ok) return res.status(built.status).json(built.body);
+    const { order, priced, shipping, payable } = built;
+
+    const products = readJson(DATA_FILES.products);
+    const catalog = Array.isArray(products) ? products : [];
+    const categoryFor = (item) => {
+      const product = catalog.find(
+        (p) =>
+          p &&
+          (String(p.id) === String(item.id) ||
+            (item.slug && p.slug === item.slug)),
+      );
+      return product &&
+        typeof product.category === 'string' &&
+        product.category
+        ? product.category
+        : 'other';
+    };
 
     const payload = {
-      merchant_id: ZARINPAL_MERCHANT_ID,
-      currency: 'IRT',
-      amount: payable,
-      callback_url: callbackUrl,
-      description: description || `سفارش ${id}`,
-      metadata: {
-        ...(mobile ? { mobile } : {}),
-        ...(email ? { email } : {}),
-        order_id: id,
-      },
+      amount: payable * 10,
+      paymentMethodTypeDto: 'ONLINE_CREDIT',
+      returnURL: callbackUrl,
+      transactionId: order.tracking_code,
+      customer_full_name: order.customer.name,
+      address: order.customer.address,
+      postalCode: order.customer.postal_code,
+      city: order.customer.city,
+      province: order.customer.province,
+      registration_phone_number: order.customer.mobile,
+      cartList: [
+        {
+          cartId: order.id,
+          totalAmount: payable * 10,
+          shippingAmount: shipping.cost * 10,
+          taxAmount: 0,
+          isTaxIncluded: false,
+          isShipmentIncluded: true,
+          cartItems: order.items.map((item) => ({
+            id: String(item.id),
+            count: item.quantity,
+            name: item.name,
+            category: categoryFor(item),
+            amount: item.unit_price * item.quantity * 10,
+            commissionType: '0',
+          })),
+        },
+      ],
     };
 
-    let authority = null;
-    let gatewayUrl = null;
+    const client = getTorobPayClient();
+    let paymentToken = null;
+    let paymentPageUrl = null;
     let gatewayMessage = '';
 
     try {
-      const rr = await fetch(`${zarinpalBase()}/request.json`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-        },
-        body: JSON.stringify(payload),
-      });
-      const data = await rr.json();
-      const code = data?.data?.code ?? data?.code;
-      authority = data?.data?.authority ?? data?.authority ?? null;
-      gatewayMessage =
-        data?.data?.message || data?.errors?.[0]?.message || '';
-
-      if (code === 100 && authority) {
-        gatewayUrl = zarinpalStartUrl(authority);
-        await updateOrders((orders) => {
-          const target = orders.find((o) => o.id === id);
-          if (target) {
-            target.authority = authority;
-            target.updated_at = new Date().toISOString();
-          }
-        });
+      const result = await client.createPayment(payload);
+      if (result && result.ok && result.paymentToken && result.paymentPageUrl) {
+        paymentToken = String(result.paymentToken);
+        paymentPageUrl = String(result.paymentPageUrl);
       } else {
-        console.error('ZarinPal request error:', data);
-        authority = null;
+        const err = result && result.error;
+        console.error(
+          'TorobPay request error:',
+          (err && err.code) || 'INVALID_RESPONSE',
+          (err && err.message) || '',
+        );
+        gatewayMessage =
+          (err && typeof err.message === 'string' && err.message) ||
+          'ایجاد پرداخت ناموفق بود';
       }
     } catch (e) {
-      console.error('ZarinPal request failed:', e.message);
+      console.error(
+        'TorobPay request failed:',
+        (e && (e.code || e.message)) || 'unexpected',
+      );
       gatewayMessage = 'اتصال به درگاه پرداخت برقرار نشد';
     }
 
-    // اگر Authority ساخته نشد، سفارش را pending رها نکن.
-    if (!authority) {
+    if (!paymentToken) {
       await updateOrders((orders) => {
-        const target = orders.find((o) => o.id === id);
+        const target = orders.find((o) => o.id === order.id);
         if (target) {
           target.status = 'failed';
           target.updated_at = new Date().toISOString();
           target.fail_message = gatewayMessage || 'ایجاد پرداخت ناموفق بود';
         }
       });
+      return res.json({
+        ok: false,
+        gateway: 'torobpay',
+        message: gatewayMessage || 'ایجاد پرداخت ناموفق بود',
+      });
     }
 
+    await updateOrders((orders) => {
+      const target = orders.find((o) => o.id === order.id);
+      if (target) {
+        target.authority = paymentToken;
+        target.updated_at = new Date().toISOString();
+      }
+    });
+
     return res.json({
-      ok: Boolean(authority),
-      authority,
-      url: gatewayUrl,
-      message: authority
-        ? 'درگاه پرداخت ایجاد شد'
-        : gatewayMessage || 'اتصال به درگاه پرداخت ناموفق بود',
-      orderId: id,
+      ok: true,
+      gateway: 'torobpay',
+      authority: paymentToken,
+      url: paymentPageUrl,
+      message: 'درگاه پرداخت ایجاد شد',
+      orderId: order.id,
       trackingCode: order.tracking_code || null,
       amount: payable,
       itemsTotal: priced.total,

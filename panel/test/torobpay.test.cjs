@@ -1,8 +1,12 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
 const { createTorobPayClient } = require('../torobpay.cjs');
 const { startServer } = require('./helpers.cjs');
+
+const PRODUCTS = require('../../src/data/products.json');
 
 const CREDS = {
   clientId: 'cid',
@@ -606,5 +610,258 @@ test('unconfigured server reports not eligible without calling upstream', async 
   const res = await fetch(`${srv.base}/api/payment/torobpay/eligible?amount=120000`);
   assert.equal(res.status, 200);
   assert.deepEqual(await res.json(), { ok: true, eligible: false });
+  assert.equal(mock.requests.length, 0);
+});
+
+// ---- Server integration: POST /api/payment/request (Task 3) ----
+
+const CHECKOUT_BODY = {
+  items: [{ id: '2', weight: null, quantity: 1 }],
+  amount: 2935000,
+  description: 'سفارش تست',
+  customer_name: 'علی رضایی',
+  customer_email: 'ali@example.com',
+  customer_mobile: '09121234567',
+  customer_province: 'گیلان',
+  customer_city: 'لاهیجان',
+  customer_address: 'خیابان اصلی، کوچه اول، پلاک ۱۲',
+  customer_postal_code: '1234567890',
+  shipping_method: 'post',
+};
+
+function readOrders(srv) {
+  const file = path.join(srv.dataDir, 'orders.json');
+  if (!fs.existsSync(file)) return [];
+  return JSON.parse(fs.readFileSync(file, 'utf8'));
+}
+
+function setupPaymentMock(mock, tokenHandler) {
+  const token = jwtWithExp(3600);
+  mock.setHandler((req) => {
+    if (req.path === '/api/online/v1/oauth/token') {
+      return { body: { access_token: token } };
+    }
+    if (req.path === '/api/online/payment/v1/token') {
+      if (tokenHandler) return tokenHandler(req);
+      return {
+        body: {
+          successful: true,
+          response: {
+            paymentToken: 'pay-tok-1',
+            paymentPageUrl: 'https://cpg.example/pay/pay-tok-1',
+          },
+        },
+      };
+    }
+    return { status: 404, body: {} };
+  });
+  return token;
+}
+
+async function postPaymentRequest(base, body) {
+  const res = await fetch(`${base}/api/payment/request`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  return { status: res.status, json: await res.json() };
+}
+
+test('torobpay request creates order and sends correct Rial cart payload', async (t) => {
+  const mock = await startMock();
+  t.after(() => mock.close());
+  const accessToken = setupPaymentMock(mock);
+  const srv = await startServer({
+    port: 3934,
+    env: { ...TOROBPAY_ENV, TOROBPAY_BASE_URL: mock.baseUrl },
+  });
+  t.after(() => srv.stop());
+
+  const res = await postPaymentRequest(srv.base, {
+    ...CHECKOUT_BODY,
+    gateway: 'torobpay',
+  });
+  assert.equal(res.status, 200);
+  assert.equal(res.json.ok, true);
+  assert.equal(res.json.gateway, 'torobpay');
+  assert.equal(res.json.authority, 'pay-tok-1');
+  assert.equal(res.json.url, 'https://cpg.example/pay/pay-tok-1');
+
+  const orders = readOrders(srv);
+  assert.equal(orders.length, 1);
+  const order = orders[0];
+  assert.equal(order.payment_gateway, 'torobpay');
+  assert.equal(order.status, 'pending');
+  assert.equal(order.authority, 'pay-tok-1');
+  assert.equal(order.ref_id, null);
+  assert.equal(order.gateway_transaction_id, order.tracking_code);
+  assert.equal(
+    order.callback_url,
+    'https://api.example.test/api/payment/torobpay/callback',
+  );
+  assert.equal(order.settlement_status, null);
+  assert.equal(order.settled_at, null);
+  assert.equal(order.settle_error, null);
+  assert.equal(order.verify_started_at, null);
+  assert.equal(order.verify_error, null);
+  assert.equal(order.last_reconciled_at, null);
+
+  assert.equal(res.json.orderId, order.id);
+  assert.equal(res.json.trackingCode, order.tracking_code);
+  assert.equal(res.json.amount, order.amount);
+  assert.equal(res.json.itemsTotal, order.items_total);
+  assert.equal(res.json.shippingCost, order.shipping.cost);
+  assert.equal(typeof res.json.message, 'string');
+
+  const calls = mock.calls('/api/online/payment/v1/token');
+  assert.equal(calls.length, 1);
+  const payload = calls[0].json;
+  assert.equal(payload.amount, order.amount * 10);
+  assert.equal(payload.paymentMethodTypeDto, 'ONLINE_CREDIT');
+  assert.equal(
+    payload.returnURL,
+    'https://api.example.test/api/payment/torobpay/callback',
+  );
+  assert.equal(payload.transactionId, order.tracking_code);
+  assert.equal(payload.customer_full_name, order.customer.name);
+  assert.equal(payload.address, order.customer.address);
+  assert.equal(payload.postalCode, order.customer.postal_code);
+  assert.equal(payload.city, order.customer.city);
+  assert.equal(payload.province, order.customer.province);
+  assert.equal(payload.registration_phone_number, order.customer.mobile);
+
+  assert.equal(Array.isArray(payload.cartList), true);
+  assert.equal(payload.cartList.length, 1);
+  const cart = payload.cartList[0];
+  assert.equal(cart.cartId, order.id);
+  assert.equal(cart.totalAmount, order.amount * 10);
+  assert.equal(cart.shippingAmount, order.shipping.cost * 10);
+  assert.equal(cart.taxAmount, 0);
+  assert.equal(cart.isTaxIncluded, false);
+  assert.equal(cart.isShipmentIncluded, true);
+
+  assert.equal(Array.isArray(cart.cartItems), true);
+  assert.equal(cart.cartItems.length, 1);
+  const item = cart.cartItems[0];
+  const product = PRODUCTS.find((p) => String(p.id) === '2');
+  assert.equal(item.id, '2');
+  assert.equal(item.count, 1);
+  assert.equal(item.name, product.name);
+  assert.equal(item.category, product.category);
+  assert.equal(
+    item.amount,
+    order.items[0].unit_price * order.items[0].quantity * 10,
+  );
+  assert.equal(item.commissionType, '0');
+
+  // No credentials or access tokens in server logs.
+  const logs = srv.logs();
+  assert.ok(!logs.includes(accessToken), 'access token must not be logged');
+  for (const secret of ['csecret', 'tuser', 'tpass']) {
+    assert.ok(!logs.includes(secret), `credential ${secret} must not be logged`);
+  }
+});
+
+test('torobpay create failure marks order failed and returns ok false', async (t) => {
+  const mock = await startMock();
+  t.after(() => mock.close());
+  setupPaymentMock(mock, () => ({
+    status: 400,
+    body: {
+      successful: false,
+      error: { code: 1003, message: 'invalid input' },
+    },
+  }));
+  const srv = await startServer({
+    port: 3935,
+    env: { ...TOROBPAY_ENV, TOROBPAY_BASE_URL: mock.baseUrl },
+  });
+  t.after(() => srv.stop());
+
+  const res = await postPaymentRequest(srv.base, {
+    ...CHECKOUT_BODY,
+    gateway: 'torobpay',
+  });
+  assert.equal(res.status, 200);
+  assert.equal(res.json.ok, false);
+  assert.equal(res.json.gateway, 'torobpay');
+  assert.equal(typeof res.json.message, 'string');
+  assert.ok(res.json.message.length > 0);
+  assert.equal(res.json.authority, undefined);
+
+  const orders = readOrders(srv);
+  assert.equal(orders.length, 1);
+  assert.equal(orders[0].status, 'failed');
+  assert.equal(typeof orders[0].fail_message, 'string');
+  assert.ok(orders[0].fail_message.length > 0);
+});
+
+test('invalid gateway returns 400 without creating an order', async (t) => {
+  const mock = await startMock();
+  t.after(() => mock.close());
+  setupPaymentMock(mock);
+  const srv = await startServer({
+    port: 3936,
+    env: { ...TOROBPAY_ENV, TOROBPAY_BASE_URL: mock.baseUrl },
+  });
+  t.after(() => srv.stop());
+
+  const res = await postPaymentRequest(srv.base, {
+    ...CHECKOUT_BODY,
+    gateway: 'card',
+  });
+  assert.equal(res.status, 400);
+  assert.equal(res.json.ok, false);
+  assert.equal(typeof res.json.error, 'string');
+  assert.equal(readOrders(srv).length, 0);
+  assert.equal(mock.requests.length, 0);
+});
+
+test('default gateway stays zarinpal and misses config as before', async (t) => {
+  const srv = await startServer({
+    port: 3937,
+    env: { ZARINPAL_MERCHANT_ID: '' },
+  });
+  t.after(() => srv.stop());
+
+  for (const body of [
+    CHECKOUT_BODY,
+    { ...CHECKOUT_BODY, gateway: 'zarinpal' },
+  ]) {
+    const res = await postPaymentRequest(srv.base, body);
+    assert.equal(res.status, 500);
+    assert.equal(res.json.ok, false);
+    assert.match(res.json.error, /ZARINPAL_MERCHANT_ID/);
+  }
+  assert.equal(readOrders(srv).length, 0);
+});
+
+test('unconfigured torobpay request returns 503', async (t) => {
+  const mock = await startMock();
+  t.after(() => mock.close());
+  setupPaymentMock(mock);
+  const srv = await startServer({
+    port: 3938,
+    env: {
+      ...TOROBPAY_ENV,
+      TOROBPAY_CLIENT_ID: '',
+      TOROBPAY_CLIENT_SECRET: '',
+      TOROBPAY_USERNAME: '',
+      TOROBPAY_PASSWORD: '',
+      TOROBPAY_BASE_URL: mock.baseUrl,
+      ZARINPAL_MERCHANT_ID: '',
+    },
+  });
+  t.after(() => srv.stop());
+
+  const res = await postPaymentRequest(srv.base, {
+    ...CHECKOUT_BODY,
+    gateway: 'torobpay',
+  });
+  assert.equal(res.status, 503);
+  assert.equal(res.json.ok, false);
+  assert.equal(typeof res.json.error, 'string');
+  assert.ok(res.json.error.length > 0);
+  assert.equal(readOrders(srv).length, 0);
   assert.equal(mock.requests.length, 0);
 });
