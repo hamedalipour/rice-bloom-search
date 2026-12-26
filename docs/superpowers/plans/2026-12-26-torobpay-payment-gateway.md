@@ -112,7 +112,7 @@ git commit -m "feat(torobpay): add server HTTP client for TorobPay API"
 - [ ] **Step 1: Add failing integration tests**
 
 Start a mock TorobPay server and a panel server with dummy `TOROBPAY_CLIENT_ID='cid'`, `TOROBPAY_CLIENT_SECRET='csecret'`, `TOROBPAY_USERNAME='tuser'`, `TOROBPAY_PASSWORD='tpass'`, `TOROBPAY_BASE_URL` pointing at mock, `API_PUBLIC_URL:'https://api.example.test'`, `FRONTEND_BASE_URL:'https://shop.example.test'`. Add tests:
-- `eligible converts Toman to Rial and returns display copy`: `GET /api/payment/torobpay/eligible?amount=12000` → HTTP 200, body `{ok:true, eligible:true, title:'خرید قسطی با ترب‌پی', description:'در ۴ قسط'}`; mock eligibility request had query `amount=120000` and Bearer token.
+- `eligible converts Toman to Rial and returns display copy`: `GET /api/payment/torobpay/eligible?amount=120000` → HTTP 200, body `{ok:true, eligible:true, title:'خرید قسطی با ترب‌پی', description:'در ۴ قسط'}`; mock eligibility request had query `amount=1200000` and Bearer token.
 - `eligible fails closed for bad/out-of-range amounts and upstream errors`: cases `amount=10000` (min is 20000 Toman), `amount=100000001` (max 100000000 Toman), `amount=abc`, missing amount → HTTP 200 `{ok:true, eligible:false}` and mock call count does not increase; when mock returns `{successful:true,response:{eligible:false,...}}` → `eligible:false`; when mock returns HTTP 500 → HTTP 200 `{ok:true,eligible:false}`.
 - `unconfigured server reports not eligible without calling upstream`: a server started with `TOROBPAY_CLIENT_ID:''`, `TOROBPAY_CLIENT_SECRET:''`, `TOROBPAY_USERNAME:''`, `TOROBPAY_PASSWORD:''` (explicit empty env overrides local `.env`) returns `{ok:true,eligible:false}` without calling mock.
 
@@ -406,7 +406,7 @@ Push/merge the implementation to `main` (or trigger `workflow_dispatch`) so `Dep
 - [ ] **Step 3: Safe live checks**
 
 - `GET https://api.atre-shalizar.ir/api/health` → HTTP 200.
-- `GET https://api.atre-shalizar.ir/api/payment/torobpay/eligible?amount=12000` → HTTP 200 `{ok:true, eligible:true, ...}` if real credentials are valid; if false, inspect server log/upstream code without exposing secrets and report.
+- `GET https://api.atre-shalizar.ir/api/payment/torobpay/eligible?amount=120000` → HTTP 200 `{ok:true, eligible:true, ...}` if real credentials are valid; if false, inspect server log/upstream code without exposing secrets and report.
 - `POST https://api.atre-shalizar.ir/api/payment/torobpay/callback` with `Content-Type: application/x-www-form-urlencoded` and `transactionId=00000000&state=FAILED&amount=1000` → 302 to `/checkout/?payment=fail` (route live, no crash, no token leakage).
 - `POST https://api.atre-shalizar.ir/torob_api/v3/products` body `{"page":1,"sort":"date_added_desc"}` → HTTP 200 and products include `installment_providers: ["torobpay"]`.
 - Visit live checkout (eligible amount) and verify both payment choices render, TorobPay only for eligible amount, Zarinpal default; for ineligible/low amount only Zarinpal appears.
