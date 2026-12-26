@@ -9,8 +9,9 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Phone, ShoppingCart, Trash2, MapPin, CreditCard, Loader2, ShieldCheck, Minus, Plus, Copy } from "lucide-react";
+import { Phone, ShoppingCart, Trash2, MapPin, CreditCard, Loader2, ShieldCheck, Minus, Plus, Copy, Clock } from "lucide-react";
 import { requestPayment, zarinpalStartUrl, priceFmt } from "@/lib/zarinpal";
+import { checkTorobPayEligibility } from "@/lib/torobpay";
 import { trackOrder, LAST_ORDER_CODE_KEY } from "@/lib/orders";
 import { addressToCheckoutInfo, createAddress } from "@/lib/auth";
 import { PROVINCES } from "@/lib/provinces";
@@ -41,6 +42,8 @@ const EMPTY_INFO = {
 type CheckoutInfo = typeof EMPTY_INFO;
 
 const CHECKOUT_DRAFT_KEY = "rice-bloom-checkout-info";
+
+type PaymentGateway = "zarinpal" | "torobpay";
 
 /** ارقام فارسی/عربی را به انگلیسی تبدیل می‌کند (کاربر ممکن است با کیبورد فارسی تایپ کند). */
 function toEnglishDigits(input: string): string {
@@ -77,7 +80,7 @@ const Checkout = () => {
   const payment = searchParams.get("payment");
   const codeParam = searchParams.get("code") || "";
   const refParam = searchParams.get("ref") || "";
-  const returning = Boolean(authority);
+  const returning = Boolean(authority) || Boolean(payment);
   const clearedRef = useRef(false);
 
   // اطلاعات ارسال — کنترل‌شده تا اعتبارسنجی و دو مرحله‌ای‌شدن ممکن باشد.
@@ -111,12 +114,51 @@ const Checkout = () => {
   const [copiedCode, setCopiedCode] = useState(false);
   const [shippingMethod, setShippingMethod] =
     useState<ShippingMethodId>(DEFAULT_SHIPPING_METHOD);
+  const [paymentGateway, setPaymentGateway] = useState<PaymentGateway>("zarinpal");
+  const [torobEligibility, setTorobEligibility] = useState({
+    loading: false,
+    eligible: false,
+    title: "",
+    description: "",
+  });
 
   // وزن و هزینهٔ ارسال از روی اقلام سبد محاسبه می‌شود.
   const orderGrams = totalWeightGrams(items);
   const shippingCost = shippingCostFor(shippingMethod, orderGrams);
   const grandTotal = totalPrice + shippingCost;
   const payOnDelivery = isPayOnDelivery(shippingMethod);
+
+  // بررسی واجد شرایط بودن خرید قسطی ترب‌پی برای مبلغ نهایی (فقط در مرحلهٔ پرداخت).
+  useEffect(() => {
+    if (step !== 2) return;
+    let alive = true;
+    setTorobEligibility({ loading: true, eligible: false, title: "", description: "" });
+    const timer = window.setTimeout(() => {
+      checkTorobPayEligibility(grandTotal)
+        .then((result) => {
+          if (!alive) return;
+          setTorobEligibility({
+            loading: false,
+            eligible: result.eligible,
+            title: result.title,
+            description: result.description,
+          });
+        })
+        .catch(() => {
+          if (!alive) return;
+          setTorobEligibility({ loading: false, eligible: false, title: "", description: "" });
+        });
+    }, 400);
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+    };
+  }, [step, grandTotal]);
+
+  // در صورت غیرمجاز شدن ترب‌پی، درگاه پیش‌فرض زرین‌پال بازگردد.
+  useEffect(() => {
+    if (!torobEligibility.eligible) setPaymentGateway("zarinpal");
+  }, [torobEligibility.eligible]);
 
   // پیک موتوری فقط تهران/لاهیجان است؛ با تغییر استان یا شهر، اگر دیگر
   // قابل استفاده نبود، به پست پیشتاز برگرد و خطای مربوطه را پاک کن.
@@ -335,6 +377,47 @@ const Checkout = () => {
                         </Link>
                       </p>
                     ) : null}
+                  </>
+                ) : payment === "pending" ? (
+                  <>
+                    <Clock className="w-12 h-12 mx-auto mb-4 text-amber-600" />
+                    <h1 className="text-2xl font-bold mb-3">پرداخت در حال بررسی است</h1>
+                    <p className="text-muted-foreground mb-4 leading-7">
+                      اگر مبلغ از حساب شما کسر شده باشد، وضعیت سفارش به‌طور خودکار
+                      به‌روزرسانی می‌شود. می‌توانید با کد پیگیری و شماره موبایل خود،
+                      سفارش را پیگیری کنید.
+                    </p>
+
+                    {(tracked.code || codeParam) && (
+                      <div className="my-6 rounded-xl border border-amber-200 bg-amber-50 p-5">
+                        <p className="text-sm text-muted-foreground mb-2">
+                          کد پیگیری سفارش
+                        </p>
+                        <span
+                          dir="ltr"
+                          className="font-mono text-3xl md:text-4xl font-bold tracking-[0.2em] text-amber-800"
+                        >
+                          {tracked.code || codeParam}
+                        </span>
+                      </div>
+                    )}
+
+                    <div className="flex flex-col sm:flex-row gap-3">
+                      <Button asChild className="flex-1 h-12">
+                        <Link
+                          to={
+                            tracked.code || codeParam
+                              ? `/track/?code=${encodeURIComponent(tracked.code || codeParam)}`
+                              : "/track/"
+                          }
+                        >
+                          پیگیری سفارش
+                        </Link>
+                      </Button>
+                      <Button variant="outline" asChild className="flex-1 h-12">
+                        <Link to="/cart/">بازگشت به سبد خرید</Link>
+                      </Button>
+                    </div>
                   </>
                 ) : (
                   <>
@@ -839,6 +922,49 @@ const Checkout = () => {
                       </Button>
                     </div>
 
+                    <div className="space-y-2">
+                      <Label>روش پرداخت</Label>
+                      <button
+                        type="button"
+                        aria-pressed={paymentGateway === "zarinpal"}
+                        onClick={() => setPaymentGateway("zarinpal")}
+                        className={`w-full text-right rounded-lg border p-3 text-sm transition-colors ${
+                          paymentGateway === "zarinpal"
+                            ? "border-green-600 bg-green-50"
+                            : "border-input bg-white hover:border-green-300"
+                        }`}
+                      >
+                        <span className="font-medium block">پرداخت آنلاین با زرین‌پال</span>
+                        <span className="text-muted-foreground">پرداخت امن با کارت‌های بانکی</span>
+                      </button>
+                      {torobEligibility.eligible && (
+                        <button
+                          type="button"
+                          aria-pressed={paymentGateway === "torobpay"}
+                          onClick={() => setPaymentGateway("torobpay")}
+                          className={`w-full text-right rounded-lg border p-3 text-sm transition-colors ${
+                            paymentGateway === "torobpay"
+                              ? "border-green-600 bg-green-50"
+                              : "border-input bg-white hover:border-green-300"
+                          }`}
+                        >
+                          <span className="font-medium block">
+                            {torobEligibility.title || "خرید قسطی با ترب‌پی"}
+                          </span>
+                          {torobEligibility.description ? (
+                            <span className="text-muted-foreground">
+                              {torobEligibility.description}
+                            </span>
+                          ) : null}
+                        </button>
+                      )}
+                      {torobEligibility.loading && (
+                        <p className="text-xs text-muted-foreground">
+                          در حال بررسی روش‌های پرداخت...
+                        </p>
+                      )}
+                    </div>
+
                     <Button
                       onClick={handlePayOnline}
                       disabled={paying}
@@ -972,6 +1098,7 @@ const Checkout = () => {
         customer_postal_code: postalCode,
         customer_notes: info.notes.trim(),
         shipping_method: shippingMethod,
+        gateway: paymentGateway,
       });
 
       if (!result.ok || !result.authority) {
@@ -997,12 +1124,18 @@ const Checkout = () => {
         return;
       }
 
+      if (paymentGateway === "torobpay" && !result.url) {
+        alert("خطا در اتصال به درگاه ترب‌پی. لطفاً دوباره تلاش کنید.");
+        return;
+      }
+
       // سفارش موقت مرورگر برای پیگیری/پشتیبانی بعد از بازگشت
       const order = {
         id: result.orderId || crypto.randomUUID(),
         created_at: new Date().toISOString(),
         amount: grandTotal,
         authority: result.authority,
+        gateway: paymentGateway,
         status: "pending",
         shipping: {
           method: shippingMethod,
@@ -1031,7 +1164,10 @@ const Checkout = () => {
       };
       localStorage.setItem("rice-bloom-pending-order", JSON.stringify(order));
 
-      window.location.href = result.url || zarinpalStartUrl(result.authority);
+      window.location.href =
+        paymentGateway === "torobpay"
+          ? (result.url as string)
+          : result.url || zarinpalStartUrl(result.authority);
     } catch (err) {
       alert("خطا در اتصال به سرور پرداخت. لطفاً چند لحظه بعد دوباره تلاش کنید.");
       console.error(err);

@@ -27,6 +27,7 @@ export interface ZarinpalRequestInput {
   customer_postal_code?: string;
   customer_notes?: string;
   shipping_method?: "post" | "tipax" | "peyk";
+  gateway?: "zarinpal" | "torobpay";
 }
 
 export interface ZarinpalRequestResponse {
@@ -36,6 +37,7 @@ export interface ZarinpalRequestResponse {
   code?: number;
   message?: string;
   orderId?: string;
+  gateway?: string;
   fields?: Record<string, string>; // خطاهای فیلدبه‌فیلد از سمت سرور
 }
 
@@ -99,6 +101,7 @@ export async function requestPayment(input: ZarinpalRequestInput): Promise<Zarin
       url: json.url,
       message: json.message,
       orderId: json.orderId,
+      gateway: json.gateway,
     };
   } catch {
     return {
