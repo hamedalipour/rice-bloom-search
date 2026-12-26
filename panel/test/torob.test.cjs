@@ -29,10 +29,23 @@ test.before(async () => {
     env: {
       TOROB_REQUIRE_TOKEN: 'true',
       TOROB_PUBLIC_KEY: PUBLIC_PEM,
+      TOROBPAY_CLIENT_ID: 'cid',
+      TOROBPAY_CLIENT_SECRET: 'csecret',
+      TOROBPAY_USERNAME: 'tuser',
+      TOROBPAY_PASSWORD: 'tpass',
+      TOROBPAY_BASE_URL: 'http://127.0.0.1:9',
     },
   });
   aud = srv.base.replace(/^https?:\/\//, '');
-  srvPublic = await startServer({ port: 3942 });
+  srvPublic = await startServer({
+    port: 3942,
+    env: {
+      TOROBPAY_CLIENT_ID: '',
+      TOROBPAY_CLIENT_SECRET: '',
+      TOROBPAY_USERNAME: '',
+      TOROBPAY_PASSWORD: '',
+    },
+  });
 });
 
 test.after(async () => {
@@ -136,6 +149,7 @@ test('page-based list matches Torob API v3 schema and catalog data', async () =>
     for (const link of p.image_links) {
       assert.match(link, /^https:\/\/atre-shalizar\.ir\/assets\//);
     }
+    assert.deepEqual(p.installment_providers, ['torobpay']);
     assert.ok(p.spec && typeof p.spec === 'object' && !Array.isArray(p.spec));
     for (const [k, v] of Object.entries(p.spec)) {
       assert.equal(typeof k, 'string');
@@ -299,6 +313,9 @@ test('public mode serves the catalog without a token when token is not enforced'
   assert.equal(res.status, 200);
   assert.equal(res.json.total, 8);
   assert.equal(res.json.products.length, 8);
+  for (const p of res.json.products) {
+    assert.equal(p.installment_providers, null);
+  }
 
   // توکن نامعتبر هم در حالت عمومی کاتالوگ را نمی‌بندد
   const withBadToken = await postTorob(

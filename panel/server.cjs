@@ -1282,7 +1282,7 @@ function torobProductEntry(product, updatedAt) {
     short_desc: shortDesc || null,
     spec,
     guarantee: null,
-    installment_providers: null,
+    installment_providers: isTorobPayConfigured() ? ['torobpay'] : null,
     date_added: dateAdded,
     date_updated: dateUpdated,
   };
