@@ -130,10 +130,10 @@ test('page-based list matches Torob API v3 schema and catalog data', async () =>
   const out = res.json;
   assert.equal(out.api_version, 'torob_api_v3');
   assert.equal(out.current_page, 1);
-  assert.equal(out.total, 8);
+  assert.equal(out.total, 20);
   assert.equal(out.max_pages, 1);
   assert.equal(out.next_cursor, null);
-  assert.equal(out.products.length, 8);
+  assert.equal(out.products.length, 20);
 
   for (const p of out.products) {
     assert.deepEqual(Object.keys(p).sort(), PRODUCT_KEYS);
@@ -165,7 +165,7 @@ test('page-based list matches Torob API v3 schema and catalog data', async () =>
   const hashemi = out.products.find(
     (p) => p.page_unique === 'berenj-hashemi-moattar',
   );
-  assert.equal(hashemi.current_price, 2650000);
+  assert.equal(hashemi.current_price, 5300000); // اسلاگ اصلی = بسته ۱۰ کیلویی
   assert.equal(hashemi.availability, true);
   assert.equal(hashemi.category_name, 'برنج هاشمی');
   assert.equal(hashemi.old_price, null);
@@ -178,7 +178,7 @@ test('page-based list matches Torob API v3 schema and catalog data', async () =>
     (p) => p.page_unique === 'chai-siah-lahijan-daraje-yek',
   );
   // قیمت پیش‌فرض صفحه (وزن اول) ملاک است، نه قیمت یک کیلویی یا originalPrice
-  assert.equal(chai.current_price, 325000);
+  assert.equal(chai.current_price, 650000); // اسلاگ اصلی = بسته ۱ کیلویی
   assert.equal(chai.old_price, null);
 
   // صفحه‌ی بعد از آخرین صفحه خالی است
@@ -189,7 +189,7 @@ test('page-based list matches Torob API v3 schema and catalog data', async () =>
   );
   assert.equal(page2.status, 200);
   assert.equal(page2.json.current_page, 2);
-  assert.equal(page2.json.total, 8);
+  assert.equal(page2.json.total, 20);
   assert.equal(page2.json.max_pages, 1);
   assert.deepEqual(page2.json.products, []);
 });
@@ -246,7 +246,7 @@ test('cursor mode uses product_id_desc and echoes next_cursor correctly', async 
   assert.equal(first.json.max_pages, null);
   assert.equal(first.json.next_cursor, null);
   assert.equal(first.json.current_page, undefined);
-  assert.equal(first.json.products.length, 8);
+  assert.equal(first.json.products.length, 20);
 
   const afterCursor = await postTorob(
     srv.base,
@@ -311,8 +311,8 @@ test('public mode serves the catalog without a token when token is not enforced'
     sort: 'date_added_desc',
   });
   assert.equal(res.status, 200);
-  assert.equal(res.json.total, 8);
-  assert.equal(res.json.products.length, 8);
+  assert.equal(res.json.total, 20);
+  assert.equal(res.json.products.length, 20);
   for (const p of res.json.products) {
     assert.equal(p.installment_providers, null);
   }
@@ -324,5 +324,5 @@ test('public mode serves the catalog without a token when token is not enforced'
     'invalid.jwt.value',
   );
   assert.equal(withBadToken.status, 200);
-  assert.equal(withBadToken.json.products.length, 8);
+  assert.equal(withBadToken.json.products.length, 20);
 });
