@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import useEmblaCarousel from "embla-carousel-react";
 import { Link } from "react-router-dom";
-import { ArrowRight, ChevronLeft, ChevronRight, CreditCard } from "lucide-react";
+import { ArrowRight, ChevronLeft, ChevronRight } from "lucide-react";
+import { TorobPayMark, TorobPayWordmark } from "@/components/TorobPayBadge";
 import { Button } from "@/components/ui/button";
 
 interface HeroSlide {
@@ -137,8 +138,9 @@ export default function HeroSlider() {
               <div className="container relative z-10 mx-auto px-4 pb-16 sm:pb-0">
                 <div className="max-w-2xl">
                   {slide.badge && (
-                    <span className="mb-4 inline-flex items-center gap-2 rounded-full bg-primary px-4 py-1.5 text-sm font-bold text-primary-foreground shadow">
-                      <CreditCard className="h-4 w-4" />
+                    <span className="mb-4 inline-flex items-center gap-2.5 rounded-full border-2 border-green-500/60 bg-white/95 py-1.5 pl-4 pr-2 text-sm font-bold text-green-900 shadow">
+                      <TorobPayMark className="h-7 w-7" />
+                      <TorobPayWordmark className="text-base" />
                       {slide.badge}
                     </span>
                   )}

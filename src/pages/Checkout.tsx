@@ -12,6 +12,7 @@ import { Label } from "@/components/ui/label";
 import { Phone, ShoppingCart, Trash2, MapPin, CreditCard, Loader2, ShieldCheck, Minus, Plus, Copy, Clock } from "lucide-react";
 import { requestPayment, zarinpalStartUrl, priceFmt } from "@/lib/zarinpal";
 import { checkTorobPayEligibility } from "@/lib/torobpay";
+import { TorobPayMark, TorobPayWordmark } from "@/components/TorobPayBadge";
 import { trackOrder, LAST_ORDER_CODE_KEY } from "@/lib/orders";
 import { addressToCheckoutInfo, createAddress } from "@/lib/auth";
 import { PROVINCES } from "@/lib/provinces";
@@ -942,20 +943,30 @@ const Checkout = () => {
                           type="button"
                           aria-pressed={paymentGateway === "torobpay"}
                           onClick={() => setPaymentGateway("torobpay")}
-                          className={`w-full text-right rounded-lg border p-3 text-sm transition-colors ${
+                          className={`w-full text-right rounded-xl border-2 p-3 text-sm transition-colors ${
                             paymentGateway === "torobpay"
-                              ? "border-green-600 bg-green-50"
-                              : "border-input bg-white hover:border-green-300"
+                              ? "border-green-600 bg-green-100 shadow-sm"
+                              : "border-green-500/50 bg-green-50 hover:border-green-600"
                           }`}
                         >
-                          <span className="font-medium block">
-                            {torobEligibility.title || "خرید قسطی با ترب‌پی"}
-                          </span>
-                          {torobEligibility.description ? (
-                            <span className="text-muted-foreground">
-                              {torobEligibility.description}
+                          <span className="flex items-center gap-3">
+                            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white shadow-sm">
+                              <TorobPayMark className="h-8 w-8" />
                             </span>
-                          ) : null}
+                            <span className="min-w-0">
+                              <span className="flex flex-wrap items-center gap-2">
+                                <TorobPayWordmark className="text-base" />
+                                <span className="font-bold text-green-900">
+                                  {torobEligibility.title || "خرید قسطی با ترب‌پی"}
+                                </span>
+                              </span>
+                              {torobEligibility.description ? (
+                                <span className="block text-green-800">
+                                  {torobEligibility.description}
+                                </span>
+                              ) : null}
+                            </span>
+                          </span>
                         </button>
                       )}
                       {torobEligibility.loading && (

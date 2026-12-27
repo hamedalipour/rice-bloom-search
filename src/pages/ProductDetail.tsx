@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import TorobPayBadge from "@/components/TorobPayBadge";
 import { useParams, Link } from "react-router-dom";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
@@ -561,6 +562,8 @@ const ProductDetail = () => {
                     "ناموجود"
                   )}
                 </Button>
+
+                <TorobPayBadge className="mb-6" />
 
                 {/* Features */}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
