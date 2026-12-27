@@ -3,6 +3,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { ArrowRight, CheckCircle2, Star, TrendingUp } from "lucide-react";
 import { Link } from "react-router-dom";
 import Navbar from "@/components/Navbar";
+import HeroSlider from "@/components/HeroSlider";
 import Footer from "@/components/Footer";
 import ProductCard from "@/components/ProductCard";
 import { useProducts } from "@/hooks/useProducts";
@@ -132,45 +133,7 @@ const Home = () => {
       
       <main className="flex-1">
         {/* Hero Section */}
-        <section className="relative flex h-[560px] items-end overflow-hidden sm:h-[600px] sm:items-center">
-          <div className="absolute inset-0">
-            <img
-              src="/hero-rice-field.jpg"
-              alt="شالیزار سرسبز برنج ایرانی در شمال کشور - عطر شالیزار"
-              className="w-full h-full object-cover object-center"
-            />
-            {/* لایه خوانایی: موبایل = محو از پایین (متن پایین می‌نشیند و بالا تصویر معلوم است)
-                دسکتاپ = محو افقی، قوی سمت راست (سمت متن در RTL) تا منظر سمت چپ دید داشته باشد */}
-            <div className="absolute inset-0 bg-gradient-to-t from-background via-background/85 to-background/10 sm:bg-gradient-to-l sm:from-background/90 sm:via-background/55 sm:to-background/50" />
-          </div>
-
-          <div className="container mx-auto relative z-10 px-4 pb-8 sm:pb-0">
-            <div className="max-w-2xl">
-              <h1 className="text-3xl md:text-4xl font-bold mb-4 text-foreground leading-snug drop-shadow-sm">
-                خرید برنج ایرانی و چای لاهیجان اصل، مستقیم از شالیزار
-              </h1>
-              <p className="text-base md:text-lg text-foreground/80 leading-8 mb-6 max-w-xl">
-                برنج هاشمی معطر، چای سیاه لاهیجان، چای بهاره و{" "}
-                <Link to="/blog/chai-chob-chist-tafavot-ba-chai-siah/" className="font-semibold text-primary underline decoration-primary/30 underline-offset-4 hover:decoration-primary">
-                  چای چوب (ساقه‌دار)
-                </Link>{" "}
-                را بدون واسطه از شالیزارها و باغ‌های گیلان تأمین می‌کنیم؛
-                قیمت روز، بسته‌بندی مطمئن و ارسال سریع به سراسر ایران.
-              </p>
-              <div className="flex flex-wrap gap-3 sm:gap-4">
-                <Button asChild variant="hero" size="lg">
-                  <Link to="/shop/">
-                    مشاهده محصولات
-                    <ArrowRight className="mr-2 h-5 w-5" />
-                  </Link>
-                </Button>
-                <Button asChild variant="outline" size="lg">
-                  <Link to="/about/">درباره ما</Link>
-                </Button>
-              </div>
-            </div>
-          </div>
-        </section>
+        <HeroSlider />
 
         {/* Categories Section */}
         <section className="py-20 bg-muted/30">
