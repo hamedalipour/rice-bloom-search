@@ -1,6 +1,6 @@
 import shippingConfig from "@/data/shipping.json";
 
-export type ShippingMethodId = "post" | "tipax" | "peyk";
+export type ShippingMethodId = "post" | "tipax";
 
 export interface ShippingOption {
   id: ShippingMethodId;
@@ -66,101 +66,40 @@ export function totalWeightGrams(
   );
 }
 
-/** هزینهٔ پست پیشتاز بر اساس وزن (پله‌ای) */
-export function postShippingCost(grams: number): number {
-  const cfg = METHODS.post;
-  const total = Math.max(0, Math.ceil(Number(grams) || 0));
-  if (total <= cfg.baseGrams) return cfg.baseCost;
-  const extraSteps = Math.ceil((total - cfg.baseGrams) / cfg.stepGrams);
-  return cfg.baseCost + extraSteps * cfg.stepCost;
-}
-
-export function shippingCostFor(method: ShippingMethodId, grams: number): number {
-  if (method !== "post") return 0;
-  return postShippingCost(grams);
+/** هزینهٔ ارسال هر دو روش پس‌کرایه است و به مبلغ سفارش اضافه نمی‌شود. */
+export function shippingCostFor(_method: ShippingMethodId, _grams: number): number {
+  return 0;
 }
 
 export function shippingLabel(method: ShippingMethodId): string {
   return METHODS[method]?.label || "پست پیشتاز";
 }
 
-/** حذف فاصله‌ها و نیم‌فاصله برای مقایسهٔ نام شهر */
-function normalizeCityName(input: string): string {
-  return String(input || "")
-    .replace(/[\s\u200c\u200f\u200e]/g, "")
-    .replace(/ي/g, "ی")
-    .replace(/ك/g, "ک");
-}
-
-/**
- * پیک موتوری فقط برای استان تهران و شهر لاهیجان فعال است
- * (قابل تنظیم در src/data/shipping.json).
- */
 export function isShippingMethodAvailable(
-  method: ShippingMethodId,
-  province?: string,
-  city?: string,
+  _method: ShippingMethodId,
+  _province?: string,
+  _city?: string,
 ): boolean {
-  if (method !== "peyk") return true;
-  const cfg = METHODS.peyk as {
-    availableProvinces?: string[];
-    availableCities?: string[];
-  };
-  const provinceName = String(province || "").trim();
-  const cityName = normalizeCityName(String(city || ""));
-  const provinceOk = (cfg.availableProvinces || []).some(
-    (p) => normalizeCityName(p) === normalizeCityName(provinceName),
-  );
-  const cityOk = (cfg.availableCities || []).some((c) => normalizeCityName(c) === cityName);
-  return provinceOk || cityOk;
+  return true;
 }
 
 export function isPayOnDelivery(method: ShippingMethodId): boolean {
   return METHODS[method]?.payer === "customer";
 }
 
-/** گزینه‌های قابل نمایش در فرم؛ متن راهنما با وزن واقعی سبد ساخته می‌شود. */
+/** گزینه‌های قابل نمایش در فرم ارسال؛ هر دو روش پس‌کرایه‌اند. */
 export function shippingOptions(
-  grams: number,
-  priceFmt: (n: number) => string,
-  location?: { province?: string; city?: string },
+  _grams: number,
+  _priceFmt: (n: number) => string,
+  _location?: { province?: string; city?: string },
 ): ShippingOption[] {
-  const postCost = postShippingCost(grams);
-  const peykAvailable = isShippingMethodAvailable(
-    "peyk",
-    location?.province,
-    location?.city,
-  );
-  const hasLocation = Boolean(
-    String(location?.province || "").trim() || String(location?.city || "").trim(),
-  );
-  return [
-    {
-      id: "post",
-      label: METHODS.post.label,
-      hint: `هزینهٔ ارسال ${priceFmt(postCost)} تومان (بر اساس وزن) به مبلغ سفارش اضافه می‌شود.`,
-      payOnDelivery: false,
-      available: true,
-    },
-    {
-      id: "tipax",
-      label: METHODS.tipax.label,
-      hint: "هزینهٔ ارسال هنگام تحویل، به عهدهٔ مشتری است.",
-      payOnDelivery: true,
-      available: true,
-    },
-    {
-      id: "peyk",
-      label: METHODS.peyk.label,
-      hint: peykAvailable
-        ? "فقط تهران و لاهیجان — هزینهٔ ارسال هنگام تحویل، به عهدهٔ مشتری است."
-        : hasLocation
-          ? "برای این استان/شهر فعال نیست (فقط تهران و لاهیجان)."
-          : "فقط تهران و لاهیجان — ابتدا استان و شهر را انتخاب کنید.",
-      payOnDelivery: true,
-      available: peykAvailable,
-    },
-  ];
+  return (["post", "tipax"] as ShippingMethodId[]).map((id) => ({
+    id,
+    label: METHODS[id].label,
+    hint: `پس‌کرایه — هزینهٔ ارسال هنگام تحویل به عهدهٔ مشتری است. زمان تحویل: ${METHODS[id].eta}.`,
+    payOnDelivery: true,
+    available: true,
+  }));
 }
 
 export const DEFAULT_SHIPPING_METHOD = (shippingConfig.defaultMethod ||

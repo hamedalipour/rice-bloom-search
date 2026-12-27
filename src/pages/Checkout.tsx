@@ -546,7 +546,7 @@ const Checkout = () => {
                         هزینهٔ {shippingLabel(shippingMethod)}:
                       </span>
                       <span>
-                        {payOnDelivery ? "به عهدهٔ مشتری (هنگام تحویل)" : `${priceFmt(shippingCost)} تومان`}
+                        {payOnDelivery ? "پس‌کرایه (هنگام تحویل)" : `${priceFmt(shippingCost)} تومان`}
                       </span>
                     </div>
                     <div className="flex justify-between items-center text-lg font-bold pt-2 border-t">
@@ -897,7 +897,7 @@ const Checkout = () => {
                         <span className="text-muted-foreground">هزینهٔ ارسال:</span>
                         <span>
                           {payOnDelivery
-                            ? "به عهدهٔ مشتری (هنگام تحویل)"
+                            ? "پس‌کرایه (هنگام تحویل)"
                             : `${priceFmt(shippingCost)} تومان`}
                         </span>
                       </div>
@@ -1034,7 +1034,7 @@ const Checkout = () => {
     }
     if (!isShippingMethodAvailable(shippingMethod, info.province, info.city)) {
       next.shippingMethod =
-        "پیک موتوری فقط برای تهران و لاهیجان فعال است؛ روش ارسال دیگری انتخاب کنید.";
+        "روش ارسال را انتخاب کنید.";
     }
     setErrors(next);
     return Object.keys(next).length === 0;

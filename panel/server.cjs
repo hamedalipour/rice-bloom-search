@@ -1956,24 +1956,11 @@ function calculateOrderTotal(items) {
 
 // ---- روش‌های ارسال و هزینهٔ پست (منبع نرخ: src/data/shipping.json) ----
 const SHIPPING_FALLBACK = {
-  post: {
-    label: 'پست پیشتاز',
-    payer: 'order',
-    baseGrams: 500,
-    baseCost: 60000,
-    stepGrams: 500,
-    stepCost: 25000,
-  },
+  post: { label: 'پست پیشتاز', payer: 'customer' },
   tipax: { label: 'تیپاکس', payer: 'customer' },
-  peyk: {
-    label: 'پیک موتوری',
-    payer: 'customer',
-    availableProvinces: ['تهران'],
-    availableCities: ['لاهیجان'],
-  },
 };
 
-const SHIPPING_METHOD_IDS = ['post', 'tipax', 'peyk'];
+const SHIPPING_METHOD_IDS = ['post', 'tipax'];
 
 function shippingMethods() {
   const config = readJson(DATA_FILES.shipping);
@@ -2065,8 +2052,7 @@ function isShippingMethodAvailable(id, methodConfig, location) {
 }
 
 /**
- * اطلاعات ارسال سفارش: هزینهٔ پست به مبلغ اضافه می‌شود؛ تیپاکس و پیک
- * هزینه‌شان هنگام تحویل با مشتری است.
+ * اطلاعات ارسال سفارش: هر دو روش پس‌کرایه‌اند؛ هزینه هنگام تحویل با مشتری است.
  */
 function shippingInfo(method, items, location) {
   const id = String(method || '').trim();
@@ -2077,8 +2063,8 @@ function shippingInfo(method, items, location) {
   if (!isShippingMethodAvailable(id, cfg, location)) return null;
 
   const grams = orderWeightGrams(items);
-  const payer = cfg.payer === 'customer' ? 'customer' : 'order';
-  const cost = payer === 'order' ? postShippingCost(grams, cfg) : 0;
+  const payer = 'customer'; // پس‌کرایه
+  const cost = 0; // هر دو روش پس‌کرایه‌اند
 
   return {
     method: id,
@@ -2194,8 +2180,7 @@ async function buildCheckoutOrder(req, { gateway, callbackUrl }) {
   // مبلغ نهایی را خود سرور از روی محصولات حساب می‌کند؛ amount کلاینت فقط برای مقایسه است.
   const priced = calculateOrderTotal(items);
 
-  // روش ارسال اجباری است؛ هزینهٔ پست به مبلغ اضافه می‌شود.
-  // پیک موتوری فقط برای تهران و لاهیجان مجاز است.
+  // روش ارسال اجباری است؛ هر دو روش پس‌کرایه‌اند و به مبلغ اضافه نمی‌شوند.
   const shipping = shippingInfo(shipping_method, priced.items, { province, city });
   if (!shipping) {
     const knownMethod = SHIPPING_METHOD_IDS.includes(
@@ -2206,14 +2191,8 @@ async function buildCheckoutOrder(req, { gateway, callbackUrl }) {
       status: 400,
       body: {
         ok: false,
-        error: knownMethod
-          ? 'پیک موتوری فقط برای تهران و لاهیجان فعال است.'
-          : 'روش ارسال را انتخاب کنید (پست پیشتاز، تیپاکس یا پیک موتوری).',
-        fields: {
-          shipping_method: knownMethod
-            ? 'پیک موتوری فقط برای تهران و لاهیجان فعال است؛ روش ارسال دیگری انتخاب کنید.'
-            : 'روش ارسال را انتخاب کنید.',
-        },
+        error: 'روش ارسال را انتخاب کنید (پست پیشتاز یا تیپاکس).',
+        fields: { shipping_method: 'روش ارسال را انتخاب کنید.' },
       },
     };
   }

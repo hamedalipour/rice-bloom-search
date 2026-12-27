@@ -26,7 +26,7 @@ export interface ZarinpalRequestInput {
   customer_city?: string;
   customer_postal_code?: string;
   customer_notes?: string;
-  shipping_method?: "post" | "tipax" | "peyk";
+  shipping_method?: "post" | "tipax";
   gateway?: "zarinpal" | "torobpay";
 }
 
