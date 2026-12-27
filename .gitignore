@@ -171,3 +171,6 @@ panel/data/
 # تصاویر آپلودی پنل باید کامیت شوند (بخشی از سایت استاتیک هستند) —
 # بنابراین public/assets/products و public/assets/blog در gitignore نیستند.
 
+
+# خروجی دیباگ CGI
+cgi.out

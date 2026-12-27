@@ -55,27 +55,27 @@ const Cart = () => {
             {/* Cart Items */}
             <div className="lg:col-span-2">
               <Card className="shadow-xl border-2">
-                <CardHeader className="flex flex-row items-center justify-between p-7">
-                  <CardTitle className="text-3xl font-bold">سبد خرید</CardTitle>
+                <CardHeader className="flex flex-row items-center justify-between p-4 sm:p-7">
+                  <CardTitle className="text-2xl sm:text-3xl font-bold">سبد خرید</CardTitle>
                   <Badge variant="secondary" className="text-lg px-4 py-2">{items.length} محصول</Badge>
                 </CardHeader>
-                <CardContent className="space-y-6 p-8">
+                <CardContent className="space-y-6 p-4 sm:p-8">
                   {items.map((item) => (
                     <div 
                       key={`${item.id}-${item.weight?.value || 'default'}`} 
-                      className="flex items-center gap-8 p-1 border-2 border-border rounded-xl bg-background shadow-lg hover:shadow-xl transition-shadow"
+                      className="flex flex-col sm:flex-row sm:items-center gap-4 sm:gap-8 p-3 sm:p-1 border-2 border-border rounded-xl bg-background shadow-lg hover:shadow-xl transition-shadow"
                     >
                       <Link to={`/product/${item.slug}/`}>
                         <img 
                           src={item.image_url} 
                           alt={item.name} 
-                          className="w-40 h-40 object-cover rounded-xl shadow-md"
+                          className="w-24 h-24 sm:w-40 sm:h-40 object-cover rounded-xl shadow-md"
                         />
                       </Link>
                       
                       <div className="flex-1 min-w-0">
                         <Link to={`/product/${item.slug}/`}>
-                          <h3 className="font-semibold text-3x3 hover:text-primary transition-colors mb-3">
+                          <h3 className="font-semibold text-lg sm:text-xl hover:text-primary transition-colors mb-3">
                             {item.name}
                           </h3>
                         </Link>
@@ -122,8 +122,8 @@ const Cart = () => {
                       </div>
 
                       {/* Item Total */}
-                      <div className="text-left min-w-[150px]">
-                        <p className="text-2xl font-bold text-primary">
+                      <div className="text-left sm:min-w-[150px]">
+                        <p className="text-xl sm:text-2xl font-bold text-primary whitespace-nowrap">
                           {(item.price * item.quantity).toLocaleString('fa-IR')} تومان
                         </p>
                       </div>
@@ -153,7 +153,7 @@ const Cart = () => {
                 <CardHeader className="p-8">
                   <CardTitle className="text-2xl font-bold">خلاصه سفارش</CardTitle>
                 </CardHeader>
-                <CardContent className="space-y-6 p-8">
+                <CardContent className="space-y-6 p-4 sm:p-8">
                   <div className="space-y-4">
                     <div className="flex justify-between text-lg">
                       <span>جمع محصولات:</span>

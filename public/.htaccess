@@ -19,6 +19,21 @@ AddDefaultCharset UTF-8
   # ۲) /category/ فهرست پوشه است و ۴۰۳ می‌داد؛ به فروشگاه هدایت می‌شود
   RewriteRule ^category/?$ https://atre-shalizar.ir/shop/ [L,R=301]
 
+  # ۲-الف) URLهای قدیمی رتبه‌دار (قبل از تغییر ساختار سایت) — ریدایرکت ۳۰۱ تک‌پرشی
+  # به نزدیک‌ترین صفحهٔ زنده، با و بدون اسلش پایانی. /blog/chai-chob به‌تنهایی
+  # حدود ۷۰٪ کلیک‌های سرچ کنسول را می‌آورد و بدون این ریدایرکت ۴۰۴ می‌داد.
+  RewriteRule ^blog/chai-chob/?$ https://atre-shalizar.ir/blog/chai-chob-chist-tafavot-ba-chai-siah/ [L,R=301]
+  RewriteRule ^shop/berenj-iranian/?$ https://atre-shalizar.ir/category/berenj/ [L,R=301]
+  RewriteRule ^blog/berenj-behtarin/?$ https://atre-shalizar.ir/blog/behtarin-berenj-baraye-mehmani-polo-majlesi/ [L,R=301]
+  RewriteRule ^blog/berenj-tarom/?$ https://atre-shalizar.ir/blog/tafavot-berenj-tarom-hashemi/ [L,R=301]
+  RewriteRule ^blog/chai-irani/?$ https://atre-shalizar.ir/blog/chai-lahijan-chist-rahnemaye-kharid/ [L,R=301]
+  RewriteRule ^blog/kharid-gerdoo/?$ https://atre-shalizar.ir/blog/gerdoo-toyserkan-chist-rahnemaye-kharid/ [L,R=301]
+  RewriteRule ^blog/kharid-badam/?$ https://atre-shalizar.ir/blog/badam-astane-chist-rahnemaye-kharid/ [L,R=301]
+  RewriteRule ^blog/kharid-chai-irani/?$ https://atre-shalizar.ir/blog/chai-lahijan-chist-rahnemaye-kharid/ [L,R=301]
+  RewriteRule ^blog/chai-behtarin/?$ https://atre-shalizar.ir/blog/chai-bahareh-chist-va-rahnemaye-kharid/ [L,R=301]
+  # ساختار قدیمی محصولات جمع بود (/products/...)، الان مفرد است (/product/...)
+  RewriteRule ^products/(.+?)/?$ https://atre-shalizar.ir/product/$1/ [L,R=301]
+
   # ۳) اسلش پایانی روی پوشه‌های واقعی — مستقیماً روی https و در یک پرش.
   #    قبلاً «http → https» و «بدون اسلش → اسلش» دو 301 جدا بودند و خزنده
   #    زنجیرهٔ دو مرحله‌ای می‌دید (منبع خطاهای Redirect در سرچ کنسول).

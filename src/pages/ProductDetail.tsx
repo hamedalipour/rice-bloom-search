@@ -658,6 +658,35 @@ const ProductDetail = () => {
       </main>
 
       <Footer />
+
+      {/* نوار خرید چسبان موبایل: قیمت و افزودن به سبد همیشه در دسترس */}
+      <div className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-background/95 backdrop-blur px-4 py-3 md:hidden">
+        <div className="flex items-center gap-3">
+          <div className="min-w-0">
+            <p className="text-xs text-muted-foreground truncate">
+              {weights[selectedWeight]?.value || product.name}
+            </p>
+            <p className="font-bold text-primary whitespace-nowrap">
+              {selectedPrice.toLocaleString("fa-IR")} تومان
+            </p>
+          </div>
+          <Button
+            size="lg"
+            className="flex-1 gap-2 h-12"
+            onClick={handleAddToCart}
+            disabled={!product.in_stock}
+          >
+            <ShoppingCart className="h-5 w-5" />
+            {product.in_stock
+              ? isInCart(product.id, weights[selectedWeight]?.value)
+                ? `در سبد (${getCartItemQuantity(product.id, weights[selectedWeight]?.value)})`
+                : "افزودن به سبد خرید"
+              : "ناموجود"}
+          </Button>
+        </div>
+      </div>
+      {/* فاصله تا محتوای پایانی زیر نوار چسبان پنهان نشود */}
+      <div className="h-20 md:hidden" aria-hidden="true" />
     </div>
   );
 };

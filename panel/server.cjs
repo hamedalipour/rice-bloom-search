@@ -90,6 +90,13 @@ if ((IS_MANAGED || IS_PRODUCTION) && !ADMIN_PASS) {
 
 const ZARINPAL_MERCHANT_ID = process.env.ZARINPAL_MERCHANT_ID || '';
 const ZARINPAL_SANDBOX = process.env.ZARINPAL_SANDBOX !== 'false';
+if ((IS_MANAGED || IS_PRODUCTION) && ZARINPAL_SANDBOX) {
+  // پیش‌فرض sandbox است؛ روی سرور واقعی اگر ZARINPAL_SANDBOX=false نباشد
+  // پرداخت‌ها تستی می‌مانند و پولی جابه‌جا نمی‌شود.
+  console.warn(
+    '⚠️ زرین‌پال در حالت sandbox است؛ برای درگاه واقعی ZARINPAL_SANDBOX=false را در سرور تنظیم کنید.',
+  );
+}
 
 const TOROBPAY_CLIENT_ID = process.env.TOROBPAY_CLIENT_ID || '';
 const TOROBPAY_CLIENT_SECRET = process.env.TOROBPAY_CLIENT_SECRET || '';
@@ -926,12 +933,35 @@ async function sendOtpEmail(email, code) {
   throw new Error('سرویس ایمیل تنظیم نشده است');
 }
 
+// سقف تلاش ناموفق ورود ادمین به‌ازای هر IP (ضد brute-force روی Basic Auth)
+const adminAuthFailures = new Map();
+const ADMIN_AUTH_MAX_FAILURES = 20;
+const ADMIN_AUTH_WINDOW_MS = 10 * 60 * 1000;
+
 function basicAuth(req, res, next) {
   if (isPublicApi(req)) return next();
   if (!ADMIN_PASS) return next(); // فقط اجرای لوکال (روی سرور در بالا بلاک شده)
 
   if (ADMIN_ALLOW_IPS.length && !ADMIN_ALLOW_IPS.includes(clientIp(req))) {
     return res.status(403).type('text/plain').send('Forbidden');
+  }
+
+  const ip = clientIp(req);
+  const now = Date.now();
+  const failure = adminAuthFailures.get(ip);
+  if (
+    failure &&
+    now - failure.start <= ADMIN_AUTH_WINDOW_MS &&
+    failure.count >= ADMIN_AUTH_MAX_FAILURES
+  ) {
+    res.set(
+      'Retry-After',
+      String(Math.ceil((failure.start + ADMIN_AUTH_WINDOW_MS - now) / 1000)),
+    );
+    return res
+      .status(429)
+      .type('text/plain')
+      .send('Too many failed login attempts');
   }
 
   const header = String(req.get('authorization') || '');
@@ -942,7 +972,20 @@ function basicAuth(req, res, next) {
       .split(':');
     const pass = rest.join(':');
     if (safeEqual(user, ADMIN_USER) && safeEqual(pass, ADMIN_PASS)) {
+      adminAuthFailures.delete(ip);
       return next();
+    }
+    // فقط تلاشِ دارای اعتبارنامهٔ غلط شمرده می‌شود؛ درخواست اول بدون هدر نه.
+    if (!failure || now - failure.start > ADMIN_AUTH_WINDOW_MS) {
+      adminAuthFailures.set(ip, { start: now, count: 1 });
+      if (adminAuthFailures.size > 5000) {
+        for (const [k, v] of adminAuthFailures) {
+          if (now - v.start > ADMIN_AUTH_WINDOW_MS)
+            adminAuthFailures.delete(k);
+        }
+      }
+    } else {
+      failure.count += 1;
     }
   }
 
@@ -955,6 +998,9 @@ function basicAuth(req, res, next) {
 
 app.use((req, res, next) => {
   res.set('X-Robots-Tag', 'noindex, nofollow');
+  res.set('X-Content-Type-Options', 'nosniff');
+  res.set('X-Frame-Options', 'DENY');
+  res.set('Referrer-Policy', 'strict-origin-when-cross-origin');
   next();
 });
 
@@ -1654,6 +1700,15 @@ app.post('/api/blog/delete', (req, res) => {
 });
 
 // آپلود تصویر: POST /api/upload/products یا /api/upload/blog
+// پسوند فقط از فهرست سفید می‌آید؛ mimetype و نام فایل هر دو قابل جعل‌اند و
+// پسوندهایی مثل .html/.svg/.php نباید روی هاست ذخیره و سرو شوند.
+const UPLOAD_IMAGE_EXTS = {
+  'image/jpeg': '.jpg',
+  'image/png': '.png',
+  'image/webp': '.webp',
+  'image/gif': '.gif',
+  'image/avif': '.avif',
+};
 const makeUpload = (dir) =>
   multer({
     storage: multer.diskStorage({
@@ -1662,11 +1717,14 @@ const makeUpload = (dir) =>
         cb(null, dir);
       },
       filename: (req, file, cb) =>
-        cb(null, `${Date.now()}-${crypto.randomBytes(3).toString('hex')}${path.extname(sanitizeFilename(file.originalname))}`),
+        cb(
+          null,
+          `${Date.now()}-${crypto.randomBytes(3).toString('hex')}${UPLOAD_IMAGE_EXTS[file.mimetype] || '.jpg'}`,
+        ),
     }),
     limits: { fileSize: 5 * 1024 * 1024 },
     fileFilter: (req, file, cb) =>
-      file.mimetype && file.mimetype.startsWith('image/')
+      UPLOAD_IMAGE_EXTS[file.mimetype]
         ? cb(null, true)
         : cb(new Error('فقط فایل تصویری مجاز است')),
   });

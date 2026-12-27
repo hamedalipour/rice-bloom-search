@@ -124,7 +124,7 @@ const Navbar = () => {
                   )}
                 </Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-80">
+              <DropdownMenuContent align="end" className="w-[min(20rem,calc(100vw-2rem))]">
                 {items.length === 0 ? (
                   <div className="p-4 text-center text-sm text-muted-foreground">
                     سبد خرید شما خالی است
@@ -145,7 +145,7 @@ const Navbar = () => {
                             {item.weight && <p className="text-xs text-muted-foreground">{item.weight.value}</p>}
                             <div className="flex items-center gap-2 mt-1">
                               <button
-                                className="p-1 border rounded"
+                                className="p-2 border rounded min-h-9 min-w-9 flex items-center justify-center"
                                 onClick={() => updateQuantity(item.id, Math.max(1, item.quantity - 1), item.weight?.value)}
                               >
                                 <Minus className="h-3 w-3" />
@@ -154,13 +154,13 @@ const Navbar = () => {
                                 {Number(item.quantity || 0).toLocaleString("fa-IR")}
                               </span>
                               <button
-                                className="p-1 border rounded"
+                                className="p-2 border rounded min-h-9 min-w-9 flex items-center justify-center"
                                 onClick={() => updateQuantity(item.id, item.quantity + 1, item.weight?.value)}
                               >
                                 <Plus className="h-3 w-3" />
                               </button>
                               <button
-                                className="p-1 text-red-500 mr-auto"
+                                className="p-2 text-red-500 mr-auto min-h-9 min-w-9 flex items-center justify-center"
                                 onClick={() => removeItem(item.id, item.weight?.value)}
                               >
                                 <Trash2 className="h-3 w-3" />
@@ -213,21 +213,21 @@ const Navbar = () => {
               </div>
             </div>
 
-            <div className="flex flex-col gap-4">
-              <Link to="/" className="text-foreground hover:text-primary transition-colors" onClick={() => setIsMenuOpen(false)}>خانه</Link>
-              <Link to="/shop/" className="text-foreground hover:text-primary transition-colors" onClick={() => setIsMenuOpen(false)}>فروشگاه</Link>
-              <Link to="/category/berenj/" className="text-foreground hover:text-primary transition-colors pr-2" onClick={() => setIsMenuOpen(false)}>برنج ایرانی</Link>
-              <Link to="/category/chai/" className="text-foreground hover:text-primary transition-colors pr-2" onClick={() => setIsMenuOpen(false)}>چای ایرانی</Link>
-              <Link to="/category/badam/" className="text-foreground hover:text-primary transition-colors pr-2" onClick={() => setIsMenuOpen(false)}>بادام آستانه</Link>
-              <Link to="/category/gerdoo/" className="text-foreground hover:text-primary transition-colors pr-2" onClick={() => setIsMenuOpen(false)}>گردو</Link>
-              <Link to="/blog/" className="text-foreground hover:text-primary transition-colors" onClick={() => setIsMenuOpen(false)}>وبلاگ</Link>
-              <Link to="/about/" className="text-foreground hover:text-primary transition-colors" onClick={() => setIsMenuOpen(false)}>درباره ما</Link>
-              <Link to="/track/" className="text-foreground hover:text-primary transition-colors" onClick={() => setIsMenuOpen(false)}>پیگیری سفارش</Link>
-              <Link to={user ? "/profile/" : "/login/"} className="text-foreground hover:text-primary transition-colors" onClick={() => setIsMenuOpen(false)}>
+            <div className="flex flex-col">
+              <Link to="/" className="text-foreground hover:text-primary transition-colors py-3 block" onClick={() => setIsMenuOpen(false)}>خانه</Link>
+              <Link to="/shop/" className="text-foreground hover:text-primary transition-colors py-3 block" onClick={() => setIsMenuOpen(false)}>فروشگاه</Link>
+              <Link to="/category/berenj/" className="text-foreground hover:text-primary transition-colors py-3 block pr-4" onClick={() => setIsMenuOpen(false)}>برنج ایرانی</Link>
+              <Link to="/category/chai/" className="text-foreground hover:text-primary transition-colors py-3 block pr-4" onClick={() => setIsMenuOpen(false)}>چای ایرانی</Link>
+              <Link to="/category/badam/" className="text-foreground hover:text-primary transition-colors py-3 block pr-4" onClick={() => setIsMenuOpen(false)}>بادام آستانه</Link>
+              <Link to="/category/gerdoo/" className="text-foreground hover:text-primary transition-colors py-3 block pr-4" onClick={() => setIsMenuOpen(false)}>گردو</Link>
+              <Link to="/blog/" className="text-foreground hover:text-primary transition-colors py-3 block" onClick={() => setIsMenuOpen(false)}>وبلاگ</Link>
+              <Link to="/about/" className="text-foreground hover:text-primary transition-colors py-3 block" onClick={() => setIsMenuOpen(false)}>درباره ما</Link>
+              <Link to="/track/" className="text-foreground hover:text-primary transition-colors py-3 block" onClick={() => setIsMenuOpen(false)}>پیگیری سفارش</Link>
+              <Link to={user ? "/profile/" : "/login/"} className="text-foreground hover:text-primary transition-colors py-3 block" onClick={() => setIsMenuOpen(false)}>
                 {user ? "حساب من" : "ورود"}
               </Link>
-              <Link to="/contact/" className="text-foreground hover:text-primary transition-colors" onClick={() => setIsMenuOpen(false)}>تماس با ما</Link>
-              <Link to="/cart/" className="text-foreground hover:text-primary transition-colors" onClick={() => setIsMenuOpen(false)}>سبد خرید</Link>
+              <Link to="/contact/" className="text-foreground hover:text-primary transition-colors py-3 block" onClick={() => setIsMenuOpen(false)}>تماس با ما</Link>
+              <Link to="/cart/" className="text-foreground hover:text-primary transition-colors py-3 block" onClick={() => setIsMenuOpen(false)}>سبد خرید</Link>
             </div>
           </div>
         )}

@@ -108,8 +108,8 @@ const ProductCard = ({ product }: ProductCardProps) => {
         </div>
       </Link>
 
-      <CardContent className="p-4">
-        <h3 className="font-bold text-lg mb-2 line-clamp-1">
+      <CardContent className="p-3 sm:p-4">
+        <h3 className="font-bold text-sm sm:text-lg mb-2 line-clamp-2 sm:line-clamp-1">
           <Link
             to={`/product/${product.slug}/`}
             className="text-foreground hover:text-primary transition-colors"
@@ -117,7 +117,7 @@ const ProductCard = ({ product }: ProductCardProps) => {
             {product.name}
           </Link>
         </h3>
-        <p className="text-muted-foreground text-sm mb-3 line-clamp-2">{product.description}</p>
+        <p className="hidden sm:block text-muted-foreground text-sm mb-3 line-clamp-2">{product.description}</p>
         
         <div className="flex items-center gap-1 mb-3">
           <Star className="h-4 w-4 fill-primary text-primary" />
@@ -125,13 +125,13 @@ const ProductCard = ({ product }: ProductCardProps) => {
           <span className="text-xs text-muted-foreground">({product.review_count || 0} نظر)</span>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           {product.original_price && (
             <span className="text-sm text-muted-foreground line-through">
               {product.original_price.toLocaleString('fa-IR')} تومان
             </span>
           )}
-          <span className="text-lg font-bold text-primary">
+          <span className="text-base sm:text-lg font-bold text-primary whitespace-nowrap">
             {displayPrice.toLocaleString('fa-IR')} تومان
           </span>
           {defaultWeight?.value && (
@@ -140,10 +140,10 @@ const ProductCard = ({ product }: ProductCardProps) => {
         </div>
       </CardContent>
 
-      <CardFooter className="p-4 pt-0">
+      <CardFooter className="p-3 sm:p-4 pt-0">
         <Button 
           variant="default" 
-          className="w-full gap-2" 
+          className="w-full gap-2 h-11" 
           disabled={!product.in_stock}
           onClick={handleAddToCart}
         >

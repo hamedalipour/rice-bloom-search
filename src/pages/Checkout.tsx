@@ -609,7 +609,7 @@ const Checkout = () => {
                               setErrors({});
                             }
                           }}
-                          className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                          className="flex h-11 w-full rounded-md border border-input bg-background px-3 py-2 text-base md:text-sm"
                         >
                           <option value="">انتخاب از آدرس‌های ذخیره‌شده</option>
                           {user.addresses.map((a) => (
@@ -818,7 +818,7 @@ const Checkout = () => {
                           placeholder="مثلاً قبل از ارسال تماس بگیرید"
                           value={info.notes}
                           onChange={(e) => setField("notes", e.target.value)}
-                          className="flex w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                          className="flex w-full rounded-md border border-input bg-background px-3 py-2 text-base md:text-sm"
                         />
                       </div>
                     </div>
