@@ -152,6 +152,11 @@ const Footer = () => {
                 <MapPin className="h-4 w-4 text-primary mt-1" />
                 <span>گیلان ، لاهیجان </span>
               </li>
+              <li className="text-muted-foreground text-sm">
+                <a href="https://rubika.ir/atreshaliizar" target="_blank" rel="noopener noreferrer" className="hover:text-primary transition-colors">
+                  کانال روبیکای عطر شالیزار
+                </a>
+              </li>
             </ul>
           </div>
         </div>

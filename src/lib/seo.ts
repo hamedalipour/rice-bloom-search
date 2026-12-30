@@ -330,6 +330,7 @@ export const buildStoreJsonLd = () => ({
   description: SITE.description,
   telephone: SITE.phone,
   email: SITE.email,
+  sameAs: ["https://rubika.ir/atreshaliizar"],
   priceRange: "$$",
   currenciesAccepted: "IRR",
   paymentAccepted: "کارت بانکی، پرداخت آنلاین",
