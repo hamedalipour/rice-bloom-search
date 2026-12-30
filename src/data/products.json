@@ -1,15 +1,15 @@
 [
   {
     "id": "14",
-    "name": "برنج هاشمی ۵ کیلویی",
+    "name": "برنج هاشمی 5 کیلویی گیلان",
     "slug": "berenj-hashemi-moattar-5kg",
     "category": "hashemi",
     "price": 2650000,
     "originalPrice": null,
-    "image": "/assets/products/gallery/berenj-hashemi-moattar.webp",
+    "image": "/assets/products/gallery/hashemi3.webp",
     "gallery": [
-      "/assets/products/gallery/berenj-hashemi-moattar2.webp",
-      "/assets/products/gallery/hashemi3.webp"
+      "/assets/products/gallery/hashemi3.webp",
+      "/assets/products/gallery/berenj-hashemi-moattar2.webp"
     ],
     "description": "برنج هاشمی معطر با رایحه دلنشین و کیفیت استثنایی",
     "longDescription": "برنج هاشمی یکی از مرغوب‌ترین انواع برنج ایرانی است که با عطر خاص و دانه‌های بلند خود شناخته می‌شود. این برنج برای مهمانی‌ها و مجالس خاص بسیار مناسب است.",
@@ -35,15 +35,15 @@
   },
   {
     "id": "2",
-    "name": "برنج هاشمی ۱۰ کیلویی",
+    "name": "برنج هاشمی گیلان ۱۰ کیلویی",
     "slug": "berenj-hashemi-moattar",
     "category": "hashemi",
     "price": 5300000,
     "originalPrice": null,
-    "image": "/assets/products/gallery/berenj-hashemi-moattar.webp",
+    "image": "/assets/products/gallery/hashemi3.webp",
     "gallery": [
-      "/assets/products/gallery/berenj-hashemi-moattar2.webp",
-      "/assets/products/gallery/hashemi3.webp"
+      "/assets/products/gallery/hashemi3.webp",
+      "/assets/products/gallery/berenj-hashemi-moattar2.webp"
     ],
     "description": "برنج هاشمی معطر با رایحه دلنشین و کیفیت استثنایی",
     "longDescription": "برنج هاشمی یکی از مرغوب‌ترین انواع برنج ایرانی است که با عطر خاص و دانه‌های بلند خود شناخته می‌شود. این برنج برای مهمانی‌ها و مجالس خاص بسیار مناسب است.",
@@ -69,15 +69,15 @@
   },
   {
     "id": "15",
-    "name": "برنج هاشمی ۲۰ کیلویی",
+    "name": "برنج هاشمی گیلان 20 کیلوگرم",
     "slug": "berenj-hashemi-moattar-20kg",
     "category": "hashemi",
     "price": 10600000,
     "originalPrice": null,
-    "image": "/assets/products/gallery/berenj-hashemi-moattar.webp",
+    "image": "/assets/products/gallery/hashemi3.webp",
     "gallery": [
-      "/assets/products/gallery/berenj-hashemi-moattar2.webp",
-      "/assets/products/gallery/hashemi3.webp"
+      "/assets/products/gallery/hashemi3.webp",
+      "/assets/products/gallery/berenj-hashemi-moattar2.webp"
     ],
     "description": "برنج هاشمی معطر با رایحه دلنشین و کیفیت استثنایی",
     "longDescription": "برنج هاشمی یکی از مرغوب‌ترین انواع برنج ایرانی است که با عطر خاص و دانه‌های بلند خود شناخته می‌شود. این برنج برای مهمانی‌ها و مجالس خاص بسیار مناسب است.",
@@ -103,12 +103,12 @@
   },
   {
     "id": "16",
-    "name": "چای سیاه قلم بهاره لاهیجان درجه یک ۵۰۰ گرم",
+    "name": "چای قلم بهاره لاهیجان ۵۰۰ گرم",
     "slug": "chai-siah-lahijan-daraje-yek-500g",
     "category": "chai-siah",
     "price": 325000,
     "originalPrice": 700000,
-    "image": "/assets/products/gallery/chai-siah-lahijan-daraje-yek.webp",
+    "image": "/assets/chai-siah.jpg",
     "gallery": [
       "/assets/chai-siah.jpg"
     ],
@@ -141,7 +141,7 @@
     "category": "chai-siah",
     "price": 650000,
     "originalPrice": 700000,
-    "image": "/assets/products/gallery/chai-siah-lahijan-daraje-yek.webp",
+    "image": "/assets/chai-siah.jpg",
     "gallery": [
       "/assets/chai-siah.jpg"
     ],
@@ -174,8 +174,9 @@
     "category": "chai-siah",
     "price": 490000,
     "originalPrice": null,
-    "image": "/assets/products/gallery/chai-bahareh-momtaz-shomal.webp",
+    "image": "/assets/chai-siah.jpg",
     "gallery": [
+      "/assets/chai-siah.jpg",
       "/assets/products/1790009663990-0200b5.jfif"
     ],
     "description": "چای بهاره برگ اول با طعم ملایم و عطر تازه؛ چیدمان بهار از باغ‌های شمال",
@@ -202,13 +203,14 @@
   },
   {
     "id": "6",
-    "name": "چای ممتاز سرگل بهاره لاهیجان ۱ کیلوگرم",
+    "name": "چای ایرانی سرگل لاهیجان ۱ کیلوگرم بهاره ۱۴۰۵",
     "slug": "chai-bahareh-momtaz-shomal",
     "category": "chai-siah",
     "price": 980000,
     "originalPrice": null,
-    "image": "/assets/products/gallery/chai-bahareh-momtaz-shomal.webp",
+    "image": "/assets/chai-siah.jpg",
     "gallery": [
+      "/assets/chai-siah.jpg",
       "/assets/products/1790009663990-0200b5.jfif"
     ],
     "description": "چای بهاره برگ اول با طعم ملایم و عطر تازه؛ چیدمان بهار از باغ‌های شمال",
@@ -235,13 +237,14 @@
   },
   {
     "id": "18",
-    "name": "چای شمال ساقه یا چوب ۵۰۰ گرم",
+    "name": "چای شمال ساقه یا چوب - 500 گرم",
     "slug": "chai-sabz-barooti-gilan-500g",
     "category": "chai-chob",
     "price": 225000,
     "originalPrice": null,
-    "image": "/assets/products/gallery/chai-sabz-barooti-gilan.webp",
+    "image": "/assets/chai-siah.jpg",
     "gallery": [
+      "/assets/chai-siah.jpg",
       "/assets/products/1790013663386-97bb9d.jpg"
     ],
     "description": "چای چوب (ساقه‌دار) شمال؛ ملایم، خوش‌عطر و اقتصادی برای مصرف روزانه",
@@ -273,8 +276,9 @@
     "category": "chai-chob",
     "price": 450000,
     "originalPrice": null,
-    "image": "/assets/products/gallery/chai-sabz-barooti-gilan.webp",
+    "image": "/assets/chai-siah.jpg",
     "gallery": [
+      "/assets/chai-siah.jpg",
       "/assets/products/1790013663386-97bb9d.jpg"
     ],
     "description": "چای چوب (ساقه‌دار) شمال؛ ملایم، خوش‌عطر و اقتصادی برای مصرف روزانه",
@@ -308,6 +312,7 @@
     "originalPrice": null,
     "image": "/assets/products/gallery/badam-astane.webp",
     "gallery": [
+      "/assets/products/gallery/badam-astane.webp",
       "/assets/products/1791570387524-307e9f.jpg"
     ],
     "description": "بادام آستانه اصل با مغز پر و درشت، مستقیم از باغ‌های آستانه قوچان گلستان",
@@ -341,6 +346,7 @@
     "originalPrice": null,
     "image": "/assets/products/gallery/badam-astane.webp",
     "gallery": [
+      "/assets/products/gallery/badam-astane.webp",
       "/assets/products/1791570387524-307e9f.jpg"
     ],
     "description": "بادام آستانه اصل با مغز پر و درشت، مستقیم از باغ‌های آستانه قوچان گلستان",
@@ -374,6 +380,7 @@
     "originalPrice": null,
     "image": "/assets/products/gallery/badam-astane.webp",
     "gallery": [
+      "/assets/products/gallery/badam-astane.webp",
       "/assets/products/1791570387524-307e9f.jpg"
     ],
     "description": "بادام آستانه اصل با مغز پر و درشت، مستقیم از باغ‌های آستانه قوچان گلستان",
@@ -407,6 +414,7 @@
     "originalPrice": null,
     "image": "/assets/products/gallery/gerdoo-toyserkan.jpg",
     "gallery": [
+      "/assets/products/gallery/gerdoo-toyserkan.jpg",
       "/assets/products/gallery/gerdoo-toyserkan2.webp"
     ],
     "description": "گردوی تویسرکان با مغز پر و تازه، مستقیم از باغ‌های همدان",
@@ -440,6 +448,7 @@
     "originalPrice": null,
     "image": "/assets/products/gallery/gerdoo-toyserkan.jpg",
     "gallery": [
+      "/assets/products/gallery/gerdoo-toyserkan.jpg",
       "/assets/products/gallery/gerdoo-toyserkan2.webp"
     ],
     "description": "گردوی تویسرکان با مغز پر و تازه، مستقیم از باغ‌های همدان",
@@ -473,6 +482,7 @@
     "originalPrice": null,
     "image": "/assets/products/gerdobedonpost.webp",
     "gallery": [
+      "/assets/products/gerdobedonpost.webp",
       "/assets/products/gerdobedonpost2.webp"
     ],
     "description": "مغز گردوی سالم و تازه، آماده مصرف و مناسب آجیل و شیرینی‌پزی",
@@ -506,6 +516,7 @@
     "originalPrice": null,
     "image": "/assets/products/gerdobedonpost.webp",
     "gallery": [
+      "/assets/products/gerdobedonpost.webp",
       "/assets/products/gerdobedonpost2.webp"
     ],
     "description": "مغز گردوی سالم و تازه، آماده مصرف و مناسب آجیل و شیرینی‌پزی",
@@ -539,6 +550,7 @@
     "originalPrice": null,
     "image": "/assets/products/gerdobedonpost.webp",
     "gallery": [
+      "/assets/products/gerdobedonpost.webp",
       "/assets/products/gerdobedonpost2.webp"
     ],
     "description": "مغز گردوی سالم و تازه، آماده مصرف و مناسب آجیل و شیرینی‌پزی",
@@ -572,6 +584,7 @@
     "originalPrice": null,
     "image": "/assets/products/badamzamin1.webp",
     "gallery": [
+      "/assets/products/badamzamin1.webp",
       "/assets/products/badamzamini2.jpg"
     ],
     "description": "بادام آستانه درجه یک با مغز پر و خوش‌عطر، مستقیم از باغ‌های آستانه قوچان گلستان",
@@ -605,6 +618,7 @@
     "originalPrice": null,
     "image": "/assets/products/badamzamin1.webp",
     "gallery": [
+      "/assets/products/badamzamin1.webp",
       "/assets/products/badamzamini2.jpg"
     ],
     "description": "بادام آستانه درجه یک با مغز پر و خوش‌عطر، مستقیم از باغ‌های آستانه قوچان گلستان",
@@ -638,6 +652,7 @@
     "originalPrice": null,
     "image": "/assets/products/badamzamin1.webp",
     "gallery": [
+      "/assets/products/badamzamin1.webp",
       "/assets/products/badamzamini2.jpg"
     ],
     "description": "بادام آستانه درجه یک با مغز پر و خوش‌عطر، مستقیم از باغ‌های آستانه قوچان گلستان",
