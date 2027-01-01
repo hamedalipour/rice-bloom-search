@@ -108,7 +108,7 @@
     "category": "chai-siah",
     "price": 325000,
     "originalPrice": 700000,
-    "image": "/assets/chai-ghalam.jpg",
+    "image": "/assets/products/gallery/chai-siah-lahijan-daraje-yek.webp",
     "gallery": [
       "/assets/chai-siah.jpg"
     ],
@@ -141,7 +141,7 @@
     "category": "chai-siah",
     "price": 650000,
     "originalPrice": 700000,
-    "image": "/assets/chai-ghalam.jpg",
+    "image": "/assets/chai-lahijan-chist.jpg",
     "gallery": [
       "/assets/chai-siah.jpg"
     ],
@@ -174,7 +174,7 @@
     "category": "chai-siah",
     "price": 490000,
     "originalPrice": null,
-    "image": "/assets/chai-momtaz-bahareh.jpg",
+    "image": "/assets/products/gallery/chai-bahareh-momtaz-shomal.webp",
     "gallery": [
       "/assets/chai-siah.jpg",
       "/assets/products/1790009663990-0200b5.jfif"
@@ -276,7 +276,7 @@
     "category": "chai-chob",
     "price": 450000,
     "originalPrice": null,
-    "image": "/assets/chai-saghe.jpg",
+    "image": "/assets/chai-sabz.jpg",
     "gallery": [
       "/assets/chai-siah.jpg",
       "/assets/products/1790013663386-97bb9d.jpg"
