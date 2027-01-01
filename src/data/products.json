@@ -108,7 +108,7 @@
     "category": "chai-siah",
     "price": 325000,
     "originalPrice": 700000,
-    "image": "/assets/chai-siah.jpg",
+    "image": "/assets/chai-ghalam.jpg",
     "gallery": [
       "/assets/chai-siah.jpg"
     ],
@@ -141,7 +141,7 @@
     "category": "chai-siah",
     "price": 650000,
     "originalPrice": 700000,
-    "image": "/assets/chai-siah.jpg",
+    "image": "/assets/chai-ghalam.jpg",
     "gallery": [
       "/assets/chai-siah.jpg"
     ],
@@ -174,7 +174,7 @@
     "category": "chai-siah",
     "price": 490000,
     "originalPrice": null,
-    "image": "/assets/chai-siah.jpg",
+    "image": "/assets/chai-momtaz-bahareh.jpg",
     "gallery": [
       "/assets/chai-siah.jpg",
       "/assets/products/1790009663990-0200b5.jfif"
@@ -242,7 +242,7 @@
     "category": "chai-chob",
     "price": 225000,
     "originalPrice": null,
-    "image": "/assets/chai-siah.jpg",
+    "image": "/assets/chai-saghe.jpg",
     "gallery": [
       "/assets/chai-siah.jpg",
       "/assets/products/1790013663386-97bb9d.jpg"
@@ -276,7 +276,7 @@
     "category": "chai-chob",
     "price": 450000,
     "originalPrice": null,
-    "image": "/assets/chai-siah.jpg",
+    "image": "/assets/chai-saghe.jpg",
     "gallery": [
       "/assets/chai-siah.jpg",
       "/assets/products/1790013663386-97bb9d.jpg"
