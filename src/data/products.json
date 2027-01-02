@@ -108,9 +108,9 @@
     "category": "chai-siah",
     "price": 325000,
     "originalPrice": 700000,
-    "image": "/assets/products/gallery/chai-siah-lahijan-daraje-yek.webp",
+    "image": "/assets/chai-ghalam-bahareh-500g.jpg",
     "gallery": [
-      "/assets/chai-siah.jpg"
+      "/assets/chai-ghalam-bahareh-500g.jpg"
     ],
     "description": "چای سیاه لاهیجان اصل با عطر و رنگ کهربایی؛ مستقیم از باغ‌های چای شمال",
     "longDescription": "چای سیاه لاهیجان درجه یک از باغ‌های چای لاهیجان گیلان با برگ‌های یکدست، عطر ماندگار و رنگ کهربایی درخشان. این چای سنتی شمال کشور بدون هیچ افزودنی و کاملاً طبیعی بسته‌بندی می‌شود و برای دم کردن روزانه و پذیرایی ایده‌آل است.",
@@ -141,9 +141,9 @@
     "category": "chai-siah",
     "price": 650000,
     "originalPrice": 700000,
-    "image": "/assets/chai-lahijan-chist.jpg",
+    "image": "/assets/chai-ghalam-daraje-yek-1kg.jpg",
     "gallery": [
-      "/assets/chai-siah.jpg"
+      "/assets/chai-ghalam-daraje-yek-1kg.jpg"
     ],
     "description": "چای سیاه لاهیجان اصل با عطر و رنگ کهربایی؛ مستقیم از باغ‌های چای شمال",
     "longDescription": "چای سیاه لاهیجان درجه یک از باغ‌های چای لاهیجان گیلان با برگ‌های یکدست، عطر ماندگار و رنگ کهربایی درخشان. این چای سنتی شمال کشور بدون هیچ افزودنی و کاملاً طبیعی بسته‌بندی می‌شود و برای دم کردن روزانه و پذیرایی ایده‌آل است.",
@@ -174,10 +174,9 @@
     "category": "chai-siah",
     "price": 490000,
     "originalPrice": null,
-    "image": "/assets/products/gallery/chai-bahareh-momtaz-shomal.webp",
+    "image": "/assets/chai-momtaz-bahareh-500g.jpg",
     "gallery": [
-      "/assets/chai-siah.jpg",
-      "/assets/products/1790009663990-0200b5.jfif"
+      "/assets/chai-momtaz-bahareh-500g.jpg"
     ],
     "description": "چای بهاره برگ اول با طعم ملایم و عطر تازه؛ چیدمان بهار از باغ‌های شمال",
     "longDescription": "چای بهاره ممتاز از برگ‌های اول برداشت بهاره باغ‌های چای شمال کشور تهیه می‌شود؛ طعم ملایم، عطر تازه و رنگ دلنشین از ویژگی‌های این چای لوکس است. چای بهاره به دلیل برگ‌های جوان و ترد، باکیفیت‌ترین نوع چای ایرانی محسوب می‌شود.",
@@ -208,10 +207,9 @@
     "category": "chai-siah",
     "price": 980000,
     "originalPrice": null,
-    "image": "/assets/chai-siah.jpg",
+    "image": "/assets/chai-sargol-1kg.jpg",
     "gallery": [
-      "/assets/chai-siah.jpg",
-      "/assets/products/1790009663990-0200b5.jfif"
+      "/assets/chai-sargol-1kg.jpg"
     ],
     "description": "چای بهاره برگ اول با طعم ملایم و عطر تازه؛ چیدمان بهار از باغ‌های شمال",
     "longDescription": "چای بهاره ممتاز از برگ‌های اول برداشت بهاره باغ‌های چای شمال کشور تهیه می‌شود؛ طعم ملایم، عطر تازه و رنگ دلنشین از ویژگی‌های این چای لوکس است. چای بهاره به دلیل برگ‌های جوان و ترد، باکیفیت‌ترین نوع چای ایرانی محسوب می‌شود.",
@@ -242,10 +240,9 @@
     "category": "chai-chob",
     "price": 225000,
     "originalPrice": null,
-    "image": "/assets/chai-saghe.jpg",
+    "image": "/assets/chai-saghe-choob-500g.jpg",
     "gallery": [
-      "/assets/chai-siah.jpg",
-      "/assets/products/1790013663386-97bb9d.jpg"
+      "/assets/chai-saghe-choob-500g.jpg"
     ],
     "description": "چای چوب (ساقه‌دار) شمال؛ ملایم، خوش‌عطر و اقتصادی برای مصرف روزانه",
     "longDescription": "چای چوب یا چای ساقه‌دار از ساقه‌ها و شاخه‌های نازک بوته چای گیلان تهیه می‌شود؛ همان بخشی که پس از چین برگ‌های جوان باقی می‌ماند. دم‌کرده آن رنگ طلایی روشن و طعمی ملایم‌تر از چای سیاه دارد، دیرتر تلخ می‌شود و برای کتری و مصرف روزانه خانواده مناسب است. این چای بدون رنگ و عطر افزودنی عرضه می‌شود و چند بار دم کردن را تحمل می‌کند.",
@@ -276,10 +273,9 @@
     "category": "chai-chob",
     "price": 450000,
     "originalPrice": null,
-    "image": "/assets/chai-sabz.jpg",
+    "image": "/assets/chai-saghe-1kg.jpg",
     "gallery": [
-      "/assets/chai-siah.jpg",
-      "/assets/products/1790013663386-97bb9d.jpg"
+      "/assets/chai-saghe-1kg.jpg"
     ],
     "description": "چای چوب (ساقه‌دار) شمال؛ ملایم، خوش‌عطر و اقتصادی برای مصرف روزانه",
     "longDescription": "چای چوب یا چای ساقه‌دار از ساقه‌ها و شاخه‌های نازک بوته چای گیلان تهیه می‌شود؛ همان بخشی که پس از چین برگ‌های جوان باقی می‌ماند. دم‌کرده آن رنگ طلایی روشن و طعمی ملایم‌تر از چای سیاه دارد، دیرتر تلخ می‌شود و برای کتری و مصرف روزانه خانواده مناسب است. این چای بدون رنگ و عطر افزودنی عرضه می‌شود و چند بار دم کردن را تحمل می‌کند.",
